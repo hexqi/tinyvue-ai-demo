@@ -21,7 +21,7 @@ for (const viewport of [
       await page.getByRole('button', { name: '切换场景导航抽屉' }).click()
       await expect(page.getByRole('button', { name: '关闭场景导航' })).toBeVisible()
       await page.keyboard.press('Shift+Tab')
-      await expect(page.getByRole('button', { name: /TinyGrid 表格控制/ })).toBeFocused()
+      await expect(page.getByRole('button', { name: /TinyForm 表单填充/ })).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(page.getByRole('button', { name: '关闭场景导航' })).toBeFocused()
       await page.keyboard.press('Escape')

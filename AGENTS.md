@@ -10,8 +10,10 @@
 - 本项目是 **TinyVue AI 能力示例站**，按业务场景持续扩展；不要重新定位成仅展示 TinyGrid 的单一示例。
 - 仓库：`https://github.com/hexqi/tinyvue-ai-demo`，默认分支 `main`。
 - GitHub Pages：`https://hexqi.github.io/tinyvue-ai-demo/`。
-- 当前已实现的是 TinyGrid 的 WebMCP 工具调用：发现工具、读取列与数据、选择、插入、修改、删除，以及 JSON 参数编辑和请求/返回展示。
-- 表单填充、树形检索目前只是明确标注的规划项，不应呈现为可操作能力。新增入口必须有对应的真实实现。
+- 当前已实现的真实场景包括：
+  1. **TinyGrid 表格控制**：WebMCP 单组件聚合工具调用（发现工具、读取列与数据、选择、插入、修改、删除）。
+  2. **TinyForm 复杂表单填充（页面/区域级 UI Agent Bridge）**：将 18+ 表单控件、120+ 远程/级联部门选项、可编辑资源明细（稳定 `rowId`）与分页弹窗选人聚合为文档级固定 3 个原语工具（`ui_snapshot` / `ui_act` / `ui_query`），含 Layer 1 纯前端确定性受控对照。
+- 树形检索目前仍是明确标注的规划项，不应呈现为可操作能力。新增入口必须有对应的真实实现。
 - 当前场景直接操作浏览器中的真实组件，无需大模型、API Key 或后端；不要将工具调用展示描述为已完成的大模型集成。
 
 ## 技术与依赖边界
@@ -30,9 +32,12 @@
 | `src/components/AppHeader.vue`    | 品牌与站点导航                            |
 | `src/components/SceneSidebar.vue` | 可用/规划场景入口与手机抽屉               |
 | `src/scenes/sceneConfig.js`       | `SCENES`、`PLANNED_SCENES` 与默认场景配置 |
-| `src/scenes/GridWebMcpScene.vue`  | 当前表格场景及真实 WebMCP 调用            |
+| `src/scenes/GridWebMcpScene.vue`  | 表格场景及真实 WebMCP 调用                |
+| `src/scenes/FormAiScene.vue`      | 复杂表单场景（页面级 Bridge + 弹窗选人）  |
+| `src/scenes/formAiData.js`        | 表单场景选项、120 部门与 16 负责人模拟数据 |
+| `src/ai-bridge/`                  | 页面级 `UiAgentBridge`、组合式 API 与薄适配组件 |
 | `src/style.css`                   | 工作台样式与响应式布局                    |
-| `tests/`                          | 真实工具操作、布局与键盘交互回归          |
+| `tests/`                          | 真实工具操作、表单对抗用例、布局与键盘交互回归 |
 
 - 新场景使用独立组件，在 `SCENES` 注册；保持公共壳层可复用，避免将所有场景逻辑堆入 `App.vue`。
 - 界面采用中文浅色工作台：场景导航、组件画布、操作与参数编辑、调用反馈。保持桌面和手机可用，关注字号、对比度和键盘操作。
@@ -45,6 +50,7 @@
 - 使用 `document.modelContext.getTools()` 返回的原始工具对象调用 `executeTool(tool, JSON.stringify(args))`；工具对象含上下文引用，使用 `shallowRef`，避免转为深层 Vue Proxy。
 - 更新/删除行使用读取结果中的实际 `_RID`，不能用业务 `id` 代替。
 - 当前 `vue-common@3.32.0` 尚未在卸载时调用工具注销回调。现有场景通过 `KeepAlive` 缓存；导航折叠和断点变化不能导致表格反复挂卸或重复注册。新增动态场景时必须考虑工具生命周期。
+- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离与版本绑定确认门禁。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
 - 保留错误反馈与后续调用恢复能力。修改交互时同步维护 `role="status"`、`role="alert"`、`#arguments`、`data-testid="request"`/`result` 及相关测试。
 
 ## 运行与验证

@@ -114,7 +114,30 @@ onBeforeUnmount(() => {
               @click="emit('select-scene', scene.id)"
             >
               <span class="nav-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                <svg
+                  v-if="scene.icon === 'form'"
+                  viewBox="0 0 20 20"
+                  width="18"
+                  height="18"
+                  fill="none"
+                >
+                  <rect
+                    x="3.25"
+                    y="3.25"
+                    width="13.5"
+                    height="13.5"
+                    rx="2"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                  />
+                  <path
+                    d="M6.5 7.5h7M6.5 10.5h7M6.5 13.5h4.5"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <svg v-else viewBox="0 0 20 20" width="18" height="18" fill="none">
                   <rect
                     x="2.75"
                     y="3.5"

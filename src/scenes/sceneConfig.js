@@ -1,5 +1,6 @@
 import { markRaw } from 'vue'
 import GridWebMcpScene from './GridWebMcpScene.vue'
+import FormAiScene from './FormAiScene.vue'
 
 /**
  * 已实现并可交互的真实场景配置。
@@ -18,6 +19,19 @@ export const SCENES = [
     toolName: 'demo-grid_grid_component_tools',
     packageName: '@opentiny/vue-grid',
     component: markRaw(GridWebMcpScene)
+  },
+  {
+    id: 'form-ai-bridge',
+    title: 'TinyForm 表单填充',
+    shortTitle: '表单填充',
+    badge: '已接入',
+    category: '数据录入',
+    icon: 'form',
+    description:
+      '基于页面/区域级 UI Agent Bridge，将复杂表单控件、远程/级联部门选项、可编辑资源明细与分页弹窗选人聚合为固定 3 个 WebMCP 原语工具（ui_snapshot / ui_act / ui_query）。',
+    toolName: 'ui_snapshot / ui_act / ui_query',
+    packageName: '@opentiny/vue-form',
+    component: markRaw(FormAiScene)
   }
 ]
 
@@ -25,15 +39,6 @@ export const SCENES = [
  * 规划中的未来场景（仅作路线展示，不可点击交互）。
  */
 export const PLANNED_SCENES = [
-  {
-    id: 'form-webmcp',
-    title: 'TinyForm 表单填充',
-    shortTitle: '表单填充',
-    badge: '规划中',
-    category: '数据录入',
-    icon: 'form',
-    description: '基于 WebMCP 的智能表单字段识别、校验与结构化填充。'
-  },
   {
     id: 'tree-webmcp',
     title: 'TinyTree 树形检索',

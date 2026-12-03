@@ -12,8 +12,20 @@
   },
   "dependencies": {
     "@opentiny/tiny-vue-mcp": "0.0.6-alpha.2",
+    "@opentiny/vue-button": "3.32.0",
     "@opentiny/vue-common": "3.32.0",
+    "@opentiny/vue-date-picker": "3.32.0",
+    "@opentiny/vue-dialog-box": "3.32.0",
+    "@opentiny/vue-form": "3.32.0",
+    "@opentiny/vue-form-item": "3.32.0",
     "@opentiny/vue-grid": "3.32.0",
+    "@opentiny/vue-input": "3.32.0",
+    "@opentiny/vue-numeric": "3.32.0",
+    "@opentiny/vue-option": "3.32.0",
+    "@opentiny/vue-radio": "3.32.0",
+    "@opentiny/vue-radio-group": "3.32.0",
+    "@opentiny/vue-select": "3.32.0",
+    "@opentiny/vue-switch": "3.32.0",
     "vue": "~3.5.13"
   },
   "devDependencies": {

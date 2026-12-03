@@ -50,7 +50,7 @@
 - 使用 `document.modelContext.getTools()` 返回的原始工具对象调用 `executeTool(tool, JSON.stringify(args))`；工具对象含上下文引用，使用 `shallowRef`，避免转为深层 Vue Proxy。
 - 更新/删除行使用读取结果中的实际 `_RID`，不能用业务 `id` 代替。
 - 当前 `vue-common@3.32.0` 尚未在卸载时调用工具注销回调。现有场景通过 `KeepAlive` 缓存；导航折叠和断点变化不能导致表格反复挂卸或重复注册。新增动态场景时必须考虑工具生命周期。
-- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离与版本绑定确认门禁。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
+- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离与版本绑定确认门禁；`ui_act` 支持可选 `stepDelayMs`（默认 `0`）配合红色虚线框（`[data-ai-active="true"]`）与顶部 `Send` 指令栏做对标 `ui-sdk.dev` 的逐项可视化演示。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
 - 保留错误反馈与后续调用恢复能力。修改交互时同步维护 `role="status"`、`role="alert"`、`#arguments`、`data-testid="request"`/`result` 及相关测试。
 
 ## 运行与验证

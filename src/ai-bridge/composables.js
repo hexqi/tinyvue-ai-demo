@@ -24,6 +24,7 @@ export function createAiScope({
   const dataRevision = ref(1)
   const schemaRevision = ref(1)
   const userMutationSeq = ref(0)
+  const activeTarget = ref(null)
   const aiTouchedFields = reactive(new Set())
   const undoStack = reactive([])
   const fields = new Map()
@@ -46,6 +47,7 @@ export function createAiScope({
     dataRevision,
     schemaRevision,
     userMutationSeq,
+    activeTarget,
     currentGeneration: 1,
     fields,
     collections,
@@ -77,6 +79,12 @@ export function createAiScope({
     },
     clearFieldTouched(refPath) {
       aiTouchedFields.delete(refPath)
+    },
+    setActiveTarget(target) {
+      activeTarget.value = target
+    },
+    clearActiveTarget() {
+      activeTarget.value = null
     },
     registerField(entry) {
       fields.set(entry.ref, entry)
@@ -183,11 +191,13 @@ export function createAiScope({
 
   onDeactivated(() => {
     active.value = false
+    activeTarget.value = null
     scope.currentGeneration += 1
   })
 
   onBeforeUnmount(() => {
     active.value = false
+    activeTarget.value = null
     unregister()
   })
 

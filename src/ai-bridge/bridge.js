@@ -49,6 +49,25 @@ function hashArgs(args) {
   return `h_${(h >>> 0).toString(16)}`
 }
 
+function pauseForVisualStep(ms, signal) {
+  if (!ms || ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    function onAbort() {
+      clearTimeout(timer)
+      resolve()
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 async function raceTimeout(promise, timeoutMs, code = 'OP_TIMEOUT') {
   let timer = null
   try {
@@ -173,6 +192,12 @@ class UiAgentBridge {
               minimum: 20,
               maximum: 30000,
               description: '单步异步等待超时毫秒数，默认 5000'
+            },
+            stepDelayMs: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 2000,
+              description: '可视化逐步演示间隔（毫秒），默认 0 为极速批量执行'
             },
             validateAfter: { type: 'boolean', description: '执行完成后是否自动触发整表校验' },
             confirmationToken: { type: 'string', description: '高危动作二次确认凭据' },
@@ -652,6 +677,17 @@ class UiAgentBridge {
     const opId = args.opId || `op_${Date.now()}_${this.nextOpSeq++}`
     const mode = args.mode === 'continue_independent' ? 'continue_independent' : 'stop_on_error'
     const timeoutMs = typeof args.timeoutMs === 'number' ? args.timeoutMs : 5000
+    const stepDelayMs =
+      typeof args.stepDelayMs === 'number' && args.stepDelayMs > 0
+        ? Math.min(args.stepDelayMs, 2000)
+        : 0
+    const totalVisualOps = args.steps.reduce((sum, s) => {
+      if (s.op === 'patch' && s.values && typeof s.values === 'object') {
+        return sum + Object.keys(s.values).length
+      }
+      return sum + 1
+    }, 0)
+    let visualCursor = 0
 
     // Entry optimistic lock
     if (
@@ -982,6 +1018,31 @@ class UiAgentBridge {
               }
             }
 
+            if (stepDelayMs > 0) {
+              visualCursor += 1
+              scope.setActiveTarget({
+                ref,
+                label: field.label || ref,
+                op: 'patch',
+                current: visualCursor,
+                total: totalVisualOps
+              })
+              await pauseForVisualStep(Math.round(stepDelayMs * 0.45), controller.signal)
+              const cpAfterPause = this.checkActiveCheckpoint(scope, instanceId, gen)
+              if (!cpAfterPause.ok) {
+                if (appliedFields.length) {
+                  appliedSteps.push({ stepIndex: i, op: 'patch', partial: true, appliedFields, failedFields, skippedFields })
+                }
+                return finalizeAborted(cpAfterPause.reason, i + 1)
+              }
+              if (scope.userMutationSeq.value !== userSeqAtStart) {
+                if (appliedFields.length) {
+                  appliedSteps.push({ stepIndex: i, op: 'patch', partial: true, appliedFields, failedFields, skippedFields })
+                }
+                return finalizeConcurrentConflict(i, 'patch', ref, field.getValue())
+              }
+            }
+
             field.setValue(nextVal, { source: 'agent', opId })
             await nextTick()
 
@@ -1008,6 +1069,9 @@ class UiAgentBridge {
             touchedRefs.push(ref)
             batchUndoEntries.push({ ref, beforeValue: beforeVal, afterValue: actualVal })
             appliedFields.push({ ref, value: actualVal })
+            if (stepDelayMs > 0) {
+              await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
+            }
           }
 
           const settle = await this.waitWithTimeout(scope, timeoutMs, controller.signal)
@@ -1089,6 +1153,24 @@ class UiAgentBridge {
           }
 
           try {
+            if (stepDelayMs > 0) {
+              visualCursor += 1
+              scope.setActiveTarget({
+                ref: step.rowId ? `${step.collection}:${step.rowId}` : `collection:${step.collection}`,
+                label:
+                  step.op === 'addRow'
+                    ? `新增资源行 (${step.collection})`
+                    : step.op === 'updateRow'
+                      ? `修改资源行 (${step.rowId})`
+                      : `删除资源行 (${step.rowId})`,
+                op: step.op,
+                current: visualCursor,
+                total: totalVisualOps
+              })
+              await pauseForVisualStep(Math.round(stepDelayMs * 0.45), controller.signal)
+              const cpColPause = this.checkActiveCheckpoint(scope, instanceId, gen)
+              if (!cpColPause.ok) return finalizeAborted(cpColPause.reason, i)
+            }
             let opPromise = null
             if (step.op === 'addRow') {
               opPromise = col.add(step.value || {}, { source: 'agent', opId, signal: controller.signal })
@@ -1116,6 +1198,18 @@ class UiAgentBridge {
 
             const cpAfter = this.checkActiveCheckpoint(scope, instanceId, gen)
             if (!cpAfter.ok) return finalizeAborted(cpAfter.reason, i + 1)
+            if (stepDelayMs > 0) {
+              if (step.op === 'addRow' && stepResult?.rowId) {
+                scope.setActiveTarget({
+                  ref: `${step.collection}:${stepResult.rowId}`,
+                  label: `已新增资源行 (${stepResult.rowId})`,
+                  op: step.op,
+                  current: visualCursor,
+                  total: totalVisualOps
+                })
+              }
+              await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
+            }
             appliedSteps.push({ stepIndex: i, op: step.op, collection: step.collection, result: cloneSafe(stepResult) })
           } catch (err) {
             skipRemaining(i + 1, 'previous_step_failed')
@@ -1158,6 +1252,19 @@ class UiAgentBridge {
           }
 
           try {
+            if (stepDelayMs > 0) {
+              visualCursor += 1
+              scope.setActiveTarget({
+                ref: `picker:${step.picker}`,
+                label: `负责人选择器 (${step.op})`,
+                op: step.op,
+                current: visualCursor,
+                total: totalVisualOps
+              })
+              await pauseForVisualStep(Math.round(stepDelayMs * 0.45), controller.signal)
+              const cpPickPause = this.checkActiveCheckpoint(scope, instanceId, gen)
+              if (!cpPickPause.ok) return finalizeAborted(cpPickPause.reason, i)
+            }
             let stepResult = null
             if (step.op === 'pickerOpen') {
               const openRace = await raceTimeout(p.open({ signal: controller.signal }), timeoutMs, 'PICKER_TIMEOUT')
@@ -1267,6 +1374,9 @@ class UiAgentBridge {
 
             const cpAfter = this.checkActiveCheckpoint(scope, instanceId, gen)
             if (!cpAfter.ok) return finalizeAborted(cpAfter.reason, i + 1)
+            if (stepDelayMs > 0) {
+              await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
+            }
             appliedSteps.push({ stepIndex: i, op: step.op, picker: step.picker, result: cloneSafe(stepResult) })
           } catch (err) {
             skipRemaining(i + 1, 'previous_step_failed')
@@ -1550,6 +1660,7 @@ class UiAgentBridge {
       scope.onActCompleted?.(finalPayload)
       return makeTextResponse(finalPayload)
     } finally {
+      scope.clearActiveTarget?.()
       flushUndoBatch()
     }
   }

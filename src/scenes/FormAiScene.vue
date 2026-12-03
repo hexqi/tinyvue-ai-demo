@@ -45,6 +45,8 @@ const copied = ref('')
 const submitHistory = ref([])
 const pendingConfirmInfo = ref(null)
 const comparisonReport = ref(null)
+const visualStepDemo = ref(true)
+const selectedPromptId = ref('prod-setup')
 let copyTimer = null
 let nextRowSeq = 2
 let nextPickerSessionSeq = 1
@@ -559,6 +561,69 @@ const PRESET_BATCH_FILL = {
   ]
 }
 
+const PROMPT_TASKS = [
+  {
+    id: 'prod-setup',
+    label: '生产立项全量配置',
+    prompt:
+      '将项目设为「华东金融风控平台」，切到生产环境并开启公网访问，新增计算与数据库资源行，补齐容灾/SLA/审批人与 CIDR，并指派张明远、李思琪为负责人',
+    run: (stepDelayMs) =>
+      invokeTool(BRIDGE_TOOL_NAMES.act, {
+        ...PRESET_BATCH_FILL,
+        stepDelayMs
+      })
+  },
+  {
+    id: 'benchmark-update',
+    label: '多步骤项目设置变更（对标 ui-sdk）',
+    prompt:
+      '修改项目名称为「acme/web-prod」，上调 res_1 的 CPU 到 8 核，关闭同步通知干系人开关，并将负责人更新为王浩然',
+    run: (stepDelayMs) =>
+      invokeTool(BRIDGE_TOOL_NAMES.act, {
+        scope: 'cloud-order',
+        mode: 'stop_on_error',
+        stepDelayMs,
+        steps: [
+          {
+            op: 'patch',
+            values: {
+              'basic.projectName': 'acme/web-prod',
+              'basic.ownerEmail': 'web-platform@acme.dev',
+              'delivery.notifyStakeholders': false,
+              'delivery.notes': '已完成 benchmark 多步骤设置更新'
+            }
+          },
+          {
+            op: 'updateRow',
+            collection: 'resources',
+            rowId: 'res_1',
+            value: { cpu: 8, memory: 16 }
+          },
+          {
+            op: 'pickerApply',
+            picker: 'owners',
+            ids: ['u_103']
+          }
+        ]
+      })
+  },
+  {
+    id: 'modal-picker',
+    label: '弹窗表格交互选人',
+    prompt: '打开项目负责人分页弹窗，跨项勾选王浩然与赵若曦，并点击确认回填到主表单',
+    run: (stepDelayMs) => runModalPickerWorkflow(stepDelayMs)
+  }
+]
+
+const currentPromptTask = computed(
+  () => PROMPT_TASKS.find((t) => t.id === selectedPromptId.value) || PROMPT_TASKS[0]
+)
+
+async function handleSendPromptTask() {
+  const delay = visualStepDemo.value ? 280 : 0
+  await currentPromptTask.value.run(delay)
+}
+
 const argumentsText = ref(JSON.stringify(PRESET_BATCH_FILL, null, 2))
 
 async function listTools() {
@@ -674,15 +739,17 @@ async function refreshTools() {
   }
 }
 
-async function runModalPickerWorkflow() {
+async function runModalPickerWorkflow(stepDelayMs = 0) {
   const openRes = await invokeTool(BRIDGE_TOOL_NAMES.act, {
     scope: 'cloud-order',
+    stepDelayMs,
     steps: [{ op: 'pickerOpen', picker: 'owners' }]
   })
   const sid = openRes?.appliedSteps?.[0]?.result?.sessionId
   if (!sid) return
   await invokeTool(BRIDGE_TOOL_NAMES.act, {
     scope: 'cloud-order',
+    stepDelayMs,
     steps: [
       { op: 'pickerSelect', picker: 'owners', sessionId: sid, ids: ['u_103', 'u_107'] },
       { op: 'pickerConfirm', picker: 'owners', sessionId: sid }
@@ -846,6 +913,53 @@ async function copyResult() {
         </div>
       </div>
 
+      <div class="ai-prompt-bar" data-testid="ai-prompt-bar">
+        <div class="ai-prompt-presets" role="group" aria-label="快捷演示任务">
+          <button
+            v-for="task in PROMPT_TASKS"
+            :key="task.id"
+            type="button"
+            class="prompt-chip"
+            :class="{ 'is-active': selectedPromptId === task.id }"
+            :disabled="busy"
+            @click="selectedPromptId = task.id"
+          >
+            {{ task.label }}
+          </button>
+          <label class="demo-speed-toggle">
+            <input v-model="visualStepDemo" type="checkbox" :disabled="busy" />
+            <span>逐步演示（红框依次高亮）</span>
+          </label>
+        </div>
+        <div class="ai-prompt-input-row">
+          <div class="ai-prompt-preview" data-testid="prompt-preview">
+            <span class="prompt-tag">预设指令</span>
+            <span>{{ currentPromptTask.prompt }}</span>
+          </div>
+          <button
+            type="button"
+            class="primary-button send-button"
+            data-testid="prompt-send-btn"
+            :disabled="!ready || busy"
+            @click="handleSendPromptTask"
+          >
+            {{ busy ? '执行中…' : 'Send 发送执行' }}
+          </button>
+        </div>
+        <div
+          v-if="scope.activeTarget.value"
+          class="ai-live-trace"
+          data-testid="active-step-banner"
+          aria-live="polite"
+        >
+          <span class="live-red-dot" aria-hidden="true"></span>
+          <span>
+            正在执行第 <strong>{{ scope.activeTarget.value.current }} / {{ scope.activeTarget.value.total }}</strong> 项：
+            <code>{{ scope.activeTarget.value.label }}</code>
+          </span>
+        </div>
+      </div>
+
       <AiForm :ai-scope="scope" :model="order" :rules="rules" label-position="top">
         <div class="form-section-block">
           <h3 class="form-section-title">1. 基础信息（自动登记 + 120 部门远程/级联选项）</h3>
@@ -875,7 +989,11 @@ async function copyResult() {
             </AiFormItem>
           </div>
 
-          <div class="picker-bar">
+          <div
+            class="picker-bar"
+            :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker:owners' }"
+            :data-ai-active="scope.activeTarget.value?.ref === 'picker:owners' ? 'true' : undefined"
+          >
             <div class="picker-summary">
               <span class="picker-label">项目负责人（分页弹窗表格）：</span>
               <span v-if="!order.owners.length" class="picker-empty" data-testid="selected-owners">暂未选择</span>
@@ -896,7 +1014,11 @@ async function copyResult() {
             <h3 class="form-section-title">2. 资源规格明细（可编辑集合 · 稳定 rowId 寻址）</h3>
             <button type="button" class="action-button" @click="addResourceRow()">+ 新增资源行</button>
           </div>
-          <div class="resource-table-wrap">
+          <div
+            class="resource-table-wrap"
+            :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'collection:resources' }"
+            :data-ai-active="scope.activeTarget.value?.ref === 'collection:resources' ? 'true' : undefined"
+          >
             <table class="resource-table" data-testid="resources-table">
               <thead>
                 <tr>
@@ -909,7 +1031,13 @@ async function copyResult() {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(row, idx) in order.resources" :key="row.rowId" :data-rowid="row.rowId">
+                <tr
+                  v-for="(row, idx) in order.resources"
+                  :key="row.rowId"
+                  :data-rowid="row.rowId"
+                  :class="{ 'is-ai-active': scope.activeTarget.value?.ref === `resources:${row.rowId}` }"
+                  :data-ai-active="scope.activeTarget.value?.ref === `resources:${row.rowId}` ? 'true' : undefined"
+                >
                   <td><code>{{ row.rowId }}</code></td>
                   <td>
                     <select v-model="row.role" class="native-compact-select" aria-label="节点角色" @change="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null">

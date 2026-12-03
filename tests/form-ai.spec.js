@@ -405,3 +405,33 @@ test('regression F001/F007/F008/F009/F010/F012/F013: confirmation invalidation, 
   await page.getByRole('button', { name: '确认并执行提交' }).click()
   await expect(page.getByTestId('submit-history')).toContainText('共 2 次提交')
 })
+
+
+test('ui-sdk.dev style step-by-step Send demo shows red-dashed active highlight sequentially and completes cleanly', async ({
+  page
+}) => {
+  await openFormScene(page)
+
+  // Select the ui-sdk benchmark multi-step task
+  await page.getByRole('button', { name: /多步骤项目设置变更/ }).click()
+  await expect(page.getByTestId('prompt-preview')).toContainText('acme/web-prod')
+
+  // Click Send (visualStepDemo defaults to true -> 280ms per item)
+  await page.getByTestId('prompt-send-btn').click()
+
+  // During execution, live trace banner and red-dashed active highlight must appear
+  await expect(page.getByTestId('active-step-banner')).toBeVisible()
+  await expect(page.locator('[data-ai-active="true"]')).toHaveCount(1)
+
+  // Wait for completion -> red-dashed active highlight clears cleanly
+  await expect(page.getByTestId('active-step-banner')).toHaveCount(0, { timeout: 10000 })
+  await expect(page.locator('[data-ai-active="true"]')).toHaveCount(0)
+
+  // Verify final multi-step benchmark state
+  const snap = await callBridgeTool(page, 'ui_snapshot', { scope: 'cloud-order' })
+  const fieldsMap = Object.fromEntries(snap.payload.fields.map((f) => [f.ref, f]))
+  expect(fieldsMap['basic.projectName'].value).toBe('acme/web-prod')
+  expect(fieldsMap['delivery.notifyStakeholders'].value).toBe(false)
+  expect(snap.payload.collections.resources.rows[0].cpu).toBe(8)
+  await expect(page.getByTestId('selected-owners')).toContainText('王浩然')
+})

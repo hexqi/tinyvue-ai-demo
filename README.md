@@ -28,7 +28,7 @@ pnpm preview
 
 ## 扩展场景
 
-场景界面按独立组件组织，在场景导航中增加入口即可扩展。组件通过 `tiny_mcp_config.business` 提供唯一业务标识；应用统一注册 TinyVue MCP 配置，通过 `document.modelContext` 发现和执行工具。
+在 `src/scenes/` 中添加独立场景组件，并在 `sceneConfig.js` 的 `SCENES` 中注册入口即可扩展。组件通过 `tiny_mcp_config.business` 提供唯一业务标识；应用统一注册 TinyVue MCP 配置，通过 `document.modelContext` 发现和执行工具。
 
 当前 npm 版 `vue-common@3.32.0` 尚未在卸载时自动注销工具，新增动态挂卸场景时需处理工具生命周期。
 

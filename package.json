@@ -1,0 +1,26 @@
+{
+  "name": "tinyvue-ai-demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "playwright test",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@opentiny/tiny-vue-mcp": "0.0.6-alpha.2",
+    "@opentiny/vue-common": "3.32.0",
+    "@opentiny/vue-grid": "3.32.0",
+    "vue": "~3.5.13"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "prettier": "^3.9.10",
+    "vite": "^6.4.1"
+  },
+  "packageManager": "pnpm@10.33.0"
+}

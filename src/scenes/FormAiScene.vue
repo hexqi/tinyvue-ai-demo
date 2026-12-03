@@ -992,6 +992,7 @@ async function copyResult() {
           <div
             class="picker-bar"
             :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker:owners' }"
+            data-ai-ref="picker:owners"
             :data-ai-active="scope.activeTarget.value?.ref === 'picker:owners' ? 'true' : undefined"
           >
             <div class="picker-summary">
@@ -1035,6 +1036,7 @@ async function copyResult() {
                   v-for="(row, idx) in order.resources"
                   :key="row.rowId"
                   :data-rowid="row.rowId"
+                  :data-ai-ref="`resources:${row.rowId}`"
                   :class="{ 'is-ai-active': scope.activeTarget.value?.ref === `resources:${row.rowId}` }"
                   :data-ai-active="scope.activeTarget.value?.ref === `resources:${row.rowId}` ? 'true' : undefined"
                 >
@@ -1329,33 +1331,40 @@ async function copyResult() {
           />
           <span class="subtle-label">会话：<code>{{ ownerSessionId }}</code> · 草稿已选 {{ ownerDraftIds.length }} 人</span>
         </div>
-        <table class="resource-table">
-          <thead>
-            <tr>
-              <th>选择</th>
-              <th>ID</th>
-              <th>姓名</th>
-              <th>部门</th>
-              <th>角色</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="u in pagedOwners" :key="u.id">
-              <td>
-                <input
-                  type="checkbox"
-                  :checked="ownerDraftIds.includes(u.id)"
-                  :aria-label="`选择 ${u.name}`"
-                  @change="toggleOwnerDraft(u.id)"
-                />
-              </td>
-              <td><code>{{ u.id }}</code></td>
-              <td>{{ u.name }}</td>
-              <td>{{ u.dept }}</td>
-              <td>{{ u.role }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div
+          class="owner-dialog-table-wrap"
+          :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker-dialog:owners:table' }"
+          :data-ai-ref="'picker-dialog:owners:table'"
+          :data-ai-active="scope.activeTarget.value?.ref === 'picker-dialog:owners:table' ? 'true' : undefined"
+        >
+          <table class="resource-table">
+            <thead>
+              <tr>
+                <th>选择</th>
+                <th>ID</th>
+                <th>姓名</th>
+                <th>部门</th>
+                <th>角色</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="u in pagedOwners" :key="u.id">
+                <td>
+                  <input
+                    type="checkbox"
+                    :checked="ownerDraftIds.includes(u.id)"
+                    :aria-label="`选择 ${u.name}`"
+                    @change="toggleOwnerDraft(u.id)"
+                  />
+                </td>
+                <td><code>{{ u.id }}</code></td>
+                <td>{{ u.name }}</td>
+                <td>{{ u.dept }}</td>
+                <td>{{ u.role }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <div class="owner-dialog-pager">
           <button type="button" class="action-button" :disabled="ownerPage <= 1" @click="ownerPage -= 1">上一页</button>
           <span class="subtle-label">第 {{ ownerPage }} / {{ ownerTotalPages }} 页（共 {{ filteredOwners.length }} 人）</span>
@@ -1363,8 +1372,22 @@ async function copyResult() {
         </div>
       </div>
       <template #footer>
-        <TinyButton @click="cancelOwnerDialog">取消</TinyButton>
-        <TinyButton type="primary" @click="confirmOwnerDialog">确认回填</TinyButton>
+        <span
+          class="dialog-action-wrap"
+          :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker-dialog:owners:cancel' }"
+          :data-ai-ref="'picker-dialog:owners:cancel'"
+          :data-ai-active="scope.activeTarget.value?.ref === 'picker-dialog:owners:cancel' ? 'true' : undefined"
+        >
+          <TinyButton @click="cancelOwnerDialog">取消</TinyButton>
+        </span>
+        <span
+          class="dialog-action-wrap"
+          :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker-dialog:owners:confirm' }"
+          :data-ai-ref="'picker-dialog:owners:confirm'"
+          :data-ai-active="scope.activeTarget.value?.ref === 'picker-dialog:owners:confirm' ? 'true' : undefined"
+        >
+          <TinyButton type="primary" @click="confirmOwnerDialog">确认回填</TinyButton>
+        </span>
       </template>
     </TinyDialogBox>
 

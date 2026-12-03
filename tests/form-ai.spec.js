@@ -412,20 +412,41 @@ test('ui-sdk.dev style step-by-step Send demo shows red-dashed active highlight 
 }) => {
   await openFormScene(page)
 
-  // Select the ui-sdk benchmark multi-step task
+  // F005: Record the exact sequence of [data-ai-active="true"] targets via MutationObserver
+  await page.evaluate(() => {
+    window.__ACTIVE_HIGHLIGHT_SEQUENCE__ = []
+    const record = () => {
+      const el = document.querySelector('[data-ai-active="true"]')
+      const ref = el?.getAttribute('data-ai-ref')
+      if (ref) {
+        const list = window.__ACTIVE_HIGHLIGHT_SEQUENCE__
+        if (list[list.length - 1] !== ref) list.push(ref)
+      }
+    }
+    const observer = new MutationObserver(record)
+    observer.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-ai-active']
+    })
+    window.__HIGHLIGHT_OBSERVER__ = observer
+  })
+
+  // 1. Multi-step benchmark task: form fields + resource row + owners bar
   await page.getByRole('button', { name: /多步骤项目设置变更/ }).click()
   await expect(page.getByTestId('prompt-preview')).toContainText('acme/web-prod')
-
-  // Click Send (visualStepDemo defaults to true -> 280ms per item)
   await page.getByTestId('prompt-send-btn').click()
 
-  // During execution, live trace banner and red-dashed active highlight must appear
   await expect(page.getByTestId('active-step-banner')).toBeVisible()
-  await expect(page.locator('[data-ai-active="true"]')).toHaveCount(1)
-
-  // Wait for completion -> red-dashed active highlight clears cleanly
   await expect(page.getByTestId('active-step-banner')).toHaveCount(0, { timeout: 10000 })
   await expect(page.locator('[data-ai-active="true"]')).toHaveCount(0)
+
+  const seq1 = await page.evaluate(() => [...window.__ACTIVE_HIGHLIGHT_SEQUENCE__])
+  // Must have observed sequential distinct targets across form fields, resource row, and picker
+  expect(seq1.indexOf('basic.projectName')).toBeGreaterThanOrEqual(0)
+  expect(seq1.indexOf('delivery.notifyStakeholders')).toBeGreaterThan(seq1.indexOf('basic.projectName'))
+  expect(seq1.indexOf('resources:res_1')).toBeGreaterThan(seq1.indexOf('delivery.notifyStakeholders'))
+  expect(seq1.indexOf('picker:owners')).toBeGreaterThan(seq1.indexOf('resources:res_1'))
 
   // Verify final multi-step benchmark state
   const snap = await callBridgeTool(page, 'ui_snapshot', { scope: 'cloud-order' })
@@ -434,4 +455,24 @@ test('ui-sdk.dev style step-by-step Send demo shows red-dashed active highlight 
   expect(fieldsMap['delivery.notifyStakeholders'].value).toBe(false)
   expect(snap.payload.collections.resources.rows[0].cpu).toBe(8)
   await expect(page.getByTestId('selected-owners')).toContainText('王浩然')
+
+  // 2. F003: Modal picker task must highlight dialog table & confirm button while open, then main owner bar
+  await page.evaluate(() => {
+    window.__ACTIVE_HIGHLIGHT_SEQUENCE__ = []
+  })
+  await page.getByRole('button', { name: /弹窗表格交互选人/ }).click()
+  await page.getByTestId('prompt-send-btn').click()
+  await expect(page.getByTestId('active-step-banner')).toBeVisible()
+  await expect(page.getByTestId('active-step-banner')).toHaveCount(0, { timeout: 10000 })
+  await expect(page.getByTestId('selected-owners')).toContainText('赵若曦')
+
+  const seq2 = await page.evaluate(() => {
+    window.__HIGHLIGHT_OBSERVER__?.disconnect()
+    return [...window.__ACTIVE_HIGHLIGHT_SEQUENCE__]
+  })
+  expect(seq2).toContain('picker-dialog:owners:table')
+  expect(seq2).toContain('picker-dialog:owners:confirm')
+  expect(seq2.indexOf('picker-dialog:owners:confirm')).toBeGreaterThan(
+    seq2.indexOf('picker-dialog:owners:table')
+  )
 })

@@ -685,7 +685,19 @@ class UiAgentBridge {
       if (s.op === 'patch' && s.values && typeof s.values === 'object') {
         return sum + Object.keys(s.values).length
       }
-      return sum + 1
+      if (
+        s.op === 'addRow' ||
+        s.op === 'updateRow' ||
+        s.op === 'removeRow' ||
+        s.op === 'pickerOpen' ||
+        s.op === 'pickerSelect' ||
+        s.op === 'pickerConfirm' ||
+        s.op === 'pickerCancel' ||
+        s.op === 'pickerApply'
+      ) {
+        return sum + 1
+      }
+      return sum
     }, 0)
     let visualCursor = 0
 
@@ -1071,6 +1083,16 @@ class UiAgentBridge {
             appliedFields.push({ ref, value: actualVal })
             if (stepDelayMs > 0) {
               await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
+              // F002: Recheck active/generation AND concurrent user edit after trailing visual pause
+              const cpAfterTailPause = this.checkActiveCheckpoint(scope, instanceId, gen)
+              if (!cpAfterTailPause.ok) {
+                appliedSteps.push({ stepIndex: i, op: 'patch', partial: k < entries.length - 1, appliedFields, failedFields, skippedFields })
+                return finalizeAborted(cpAfterTailPause.reason, i + 1)
+              }
+              if (scope.userMutationSeq.value !== userSeqAtStart) {
+                appliedSteps.push({ stepIndex: i, op: 'patch', partial: k < entries.length - 1, appliedFields, failedFields, skippedFields })
+                return finalizeConcurrentConflict(i, 'patch', ref, field.getValue())
+              }
             }
           }
 
@@ -1134,20 +1156,21 @@ class UiAgentBridge {
             const cpSensitive = this.checkActiveCheckpoint(scope, instanceId, gen)
             if (!cpSensitive.ok) return finalizeAborted(cpSensitive.reason, i)
             const token = step.confirmationToken || args.confirmationToken
-            const check = this.verifyConfirmation(scope, 'removeRow', { collection: step.collection, rowId: step.rowId }, token, { consume: true })
-            if (!check.ok) {
+            // F001: Verify without consuming before visual pause
+            const preCheck = this.verifyConfirmation(scope, 'removeRow', { collection: step.collection, rowId: step.rowId }, token, { consume: false })
+            if (!preCheck.ok) {
               skipRemaining(i + 1, 'pending_confirmation')
               return makeTextResponse({
                 status: 'pending_confirmation',
                 scope: scope.id,
                 opId,
                 action: 'removeRow',
-                confirmationToken: check.token,
-                argsHash: check.argsHash,
+                confirmationToken: preCheck.token,
+                argsHash: preCheck.argsHash,
                 dataRevision: scope.dataRevision.value,
                 appliedSteps,
                 skippedSteps,
-                message: check.message
+                message: preCheck.message
               })
             }
           }
@@ -1170,6 +1193,31 @@ class UiAgentBridge {
               await pauseForVisualStep(Math.round(stepDelayMs * 0.45), controller.signal)
               const cpColPause = this.checkActiveCheckpoint(scope, instanceId, gen)
               if (!cpColPause.ok) return finalizeAborted(cpColPause.reason, i)
+              // F001: Recheck concurrent user mutation after leading visual pause
+              if (scope.userMutationSeq.value !== userSeqAtStart) {
+                return finalizeConcurrentConflict(i, step.op, step.rowId || step.collection, null)
+              }
+            }
+
+            // F001: Consume confirmation token ONLY after visual pause & conflict checks pass
+            if (step.op === 'removeRow' && col.confirmRemove) {
+              const token = step.confirmationToken || args.confirmationToken
+              const finalCheck = this.verifyConfirmation(scope, 'removeRow', { collection: step.collection, rowId: step.rowId }, token, { consume: true })
+              if (!finalCheck.ok) {
+                skipRemaining(i + 1, 'pending_confirmation')
+                return makeTextResponse({
+                  status: 'pending_confirmation',
+                  scope: scope.id,
+                  opId,
+                  action: 'removeRow',
+                  confirmationToken: finalCheck.token,
+                  argsHash: finalCheck.argsHash,
+                  dataRevision: scope.dataRevision.value,
+                  appliedSteps,
+                  skippedSteps,
+                  message: finalCheck.message
+                })
+              }
             }
             let opPromise = null
             if (step.op === 'addRow') {
@@ -1209,6 +1257,16 @@ class UiAgentBridge {
                 })
               }
               await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
+              // F002: Recheck active/generation AND concurrent user edit after trailing pause
+              const cpAfterTail = this.checkActiveCheckpoint(scope, instanceId, gen)
+              if (!cpAfterTail.ok) {
+                appliedSteps.push({ stepIndex: i, op: step.op, collection: step.collection, result: cloneSafe(stepResult) })
+                return finalizeAborted(cpAfterTail.reason, i + 1)
+              }
+              if (scope.userMutationSeq.value !== userSeqAtStart) {
+                appliedSteps.push({ stepIndex: i, op: step.op, collection: step.collection, result: cloneSafe(stepResult) })
+                return finalizeConcurrentConflict(i, step.op, step.rowId || step.collection, null)
+              }
             }
             appliedSteps.push({ stepIndex: i, op: step.op, collection: step.collection, result: cloneSafe(stepResult) })
           } catch (err) {
@@ -1254,9 +1312,25 @@ class UiAgentBridge {
           try {
             if (stepDelayMs > 0) {
               visualCursor += 1
+              // F003: Target dialog table/confirm button when picker dialog is open
+              const pickerTargetRef =
+                step.op === 'pickerSelect'
+                  ? `picker-dialog:${step.picker}:table`
+                  : step.op === 'pickerConfirm'
+                    ? `picker-dialog:${step.picker}:confirm`
+                    : step.op === 'pickerCancel'
+                      ? `picker-dialog:${step.picker}:cancel`
+                      : `picker:${step.picker}`
+              const pickerLabelMap = {
+                pickerOpen: '打开负责人选择弹窗',
+                pickerSelect: '在弹窗表格勾选负责人',
+                pickerConfirm: '点击弹窗确认回填负责人',
+                pickerCancel: '取消关闭负责人弹窗',
+                pickerApply: '直接选定并回填负责人'
+              }
               scope.setActiveTarget({
-                ref: `picker:${step.picker}`,
-                label: `负责人选择器 (${step.op})`,
+                ref: pickerTargetRef,
+                label: pickerLabelMap[step.op] || `负责人选择器 (${step.op})`,
                 op: step.op,
                 current: visualCursor,
                 total: totalVisualOps
@@ -1264,6 +1338,10 @@ class UiAgentBridge {
               await pauseForVisualStep(Math.round(stepDelayMs * 0.45), controller.signal)
               const cpPickPause = this.checkActiveCheckpoint(scope, instanceId, gen)
               if (!cpPickPause.ok) return finalizeAborted(cpPickPause.reason, i)
+              // F001: Recheck concurrent user mutation after leading visual pause
+              if (scope.userMutationSeq.value !== userSeqAtStart) {
+                return finalizeConcurrentConflict(i, step.op, step.picker, null)
+              }
             }
             let stepResult = null
             if (step.op === 'pickerOpen') {
@@ -1375,7 +1453,27 @@ class UiAgentBridge {
             const cpAfter = this.checkActiveCheckpoint(scope, instanceId, gen)
             if (!cpAfter.ok) return finalizeAborted(cpAfter.reason, i + 1)
             if (stepDelayMs > 0) {
+              if (step.op === 'pickerConfirm') {
+                // F003: After dialog closes & applies, briefly highlight main form owner bar
+                scope.setActiveTarget({
+                  ref: `picker:${step.picker}`,
+                  label: '已回填项目负责人',
+                  op: step.op,
+                  current: visualCursor,
+                  total: totalVisualOps
+                })
+              }
               await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
+              // F002: Recheck active/generation AND concurrent user edit after trailing pause
+              const cpAfterTail = this.checkActiveCheckpoint(scope, instanceId, gen)
+              if (!cpAfterTail.ok) {
+                appliedSteps.push({ stepIndex: i, op: step.op, picker: step.picker, result: cloneSafe(stepResult) })
+                return finalizeAborted(cpAfterTail.reason, i + 1)
+              }
+              if (scope.userMutationSeq.value !== userSeqAtStart) {
+                appliedSteps.push({ stepIndex: i, op: step.op, picker: step.picker, result: cloneSafe(stepResult) })
+                return finalizeConcurrentConflict(i, step.op, step.picker, null)
+              }
             }
             appliedSteps.push({ stepIndex: i, op: step.op, picker: step.picker, result: cloneSafe(stepResult) })
           } catch (err) {
@@ -1395,6 +1493,8 @@ class UiAgentBridge {
             )
           }
         } else if (step.op === 'validate') {
+          // F004: Clear previous field highlight before non-field lifecycle steps
+          scope.clearActiveTarget?.()
           // F005 & F007: Timeout guard on validation
           const valRace = await raceTimeout(scope.runValidate(step.refs), timeoutMs, 'VALIDATE_TIMEOUT')
           if (valRace.timedOut) {
@@ -1421,6 +1521,7 @@ class UiAgentBridge {
             )
           }
         } else if (step.op === 'reset') {
+          scope.clearActiveTarget?.()
           if (scope.actions.has('reset')) {
             // F005: Guard reset.handler with timeoutMs
             const resetRace = await raceTimeout(
@@ -1448,6 +1549,7 @@ class UiAgentBridge {
           if (!cpAfter.ok) return finalizeAborted(cpAfter.reason, i + 1)
           appliedSteps.push({ stepIndex: i, op: 'reset' })
         } else if (step.op === 'submit') {
+          scope.clearActiveTarget?.()
           // Checkpoint 4 (entry): before submit
           const cpSubmitEntry = this.checkActiveCheckpoint(scope, instanceId, gen)
           if (!cpSubmitEntry.ok) return finalizeAborted(cpSubmitEntry.reason, i)
@@ -1634,11 +1736,25 @@ class UiAgentBridge {
         }
       }
 
+      // F002: Unified final checkpoint before validateAfter / success return
+      const cpFinal = this.checkActiveCheckpoint(scope, instanceId, gen)
+      if (!cpFinal.ok) return finalizeAborted(cpFinal.reason, args.steps.length)
+      if (scope.userMutationSeq.value !== userSeqAtStart) {
+        return finalizeConcurrentConflict(args.steps.length - 1, 'finalize', null, null)
+      }
+
       let validationErrors = []
       if (args.validateAfter) {
+        scope.clearActiveTarget?.()
         const valRace = await raceTimeout(scope.runValidate(), timeoutMs, 'VALIDATE_TIMEOUT')
         if (valRace.timedOut) {
           return finalizePending(args.steps.length - 1, 'validateAfter', {}, 'validate_timeout')
+        }
+        // F002: Recheck active/generation AND concurrent user edit after async validateAfter completes
+        const cpPostValidate = this.checkActiveCheckpoint(scope, instanceId, gen)
+        if (!cpPostValidate.ok) return finalizeAborted(cpPostValidate.reason, args.steps.length)
+        if (scope.userMutationSeq.value !== userSeqAtStart) {
+          return finalizeConcurrentConflict(args.steps.length - 1, 'validateAfter', null, null)
         }
         validationErrors = valRace.value.errors
       }

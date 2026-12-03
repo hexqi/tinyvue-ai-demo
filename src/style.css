@@ -1442,11 +1442,18 @@ body {
 
 .ai-form-item-shell.is-ai-active,
 .picker-bar.is-ai-active,
-.resource-table-wrap.is-ai-active {
+.resource-table-wrap.is-ai-active,
+.owner-dialog-table-wrap.is-ai-active,
+.dialog-action-wrap.is-ai-active {
   outline: 2px dashed #e53935;
   outline-offset: 2px;
   background-color: rgba(229, 57, 53, 0.05);
   border-radius: 8px;
+}
+
+.dialog-action-wrap {
+  display: inline-flex;
+  border-radius: 6px;
 }
 
 .resource-table tbody tr.is-ai-active td {

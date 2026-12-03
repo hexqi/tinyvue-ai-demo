@@ -43,9 +43,35 @@ for (const viewport of [
     ).toEqual(initial)
     await page.getByRole('button', { name: '读取数据', exact: true }).click()
     await expect(page.getByTestId('result')).toContainText('TinyVue')
+    if (viewport.width >= 1080) {
+      const canvasBox = await page.locator('.canvas-panel').boundingBox()
+      const mcpBox = await page.locator('.mcp-panel').boundingBox()
+      expect(canvasBox.x + canvasBox.width).toBeLessThan(mcpBox.x)
+      expect(Math.abs(canvasBox.y - mcpBox.y)).toBeLessThan(4)
+    }
     expect(errors).toEqual([])
     await page.screenshot({
       path: testInfo.outputPath(`layout-${viewport.width}.png`),
+      fullPage: true
+    })
+
+    // Also verify Form AI scene left-right split layout & zero horizontal overflow
+    if (viewport.width < 960) {
+      await page.getByRole('button', { name: '切换场景导航抽屉' }).click()
+    }
+    await page.getByRole('button', { name: /TinyForm 表单填充/ }).click()
+    await expect(page.getByRole('heading', { name: /复杂表单 AI 填充/ })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true
+    )
+    if (viewport.width >= 1080) {
+      const formCanvasBox = await page.locator('.canvas-panel').boundingBox()
+      const formMcpBox = await page.locator('.mcp-panel').boundingBox()
+      expect(formCanvasBox.x + formCanvasBox.width).toBeLessThan(formMcpBox.x)
+      expect(Math.abs(formCanvasBox.y - formMcpBox.y)).toBeLessThan(4)
+    }
+    await page.screenshot({
+      path: testInfo.outputPath(`layout-form-${viewport.width}.png`),
       fullPage: true
     })
   })

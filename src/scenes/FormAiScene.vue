@@ -893,384 +893,337 @@ async function copyResult() {
       </p>
     </div>
 
-    <section class="panel canvas-panel" aria-labelledby="canvas-title">
-      <div class="panel-heading">
-        <div class="panel-title-group">
-          <h2 id="canvas-title">企业级云资源与项目立项申请单</h2>
-          <span class="subtle-label">Scope: cloud-order · dataRev {{ scope.dataRevision.value }} · schemaRev {{ scope.schemaRevision.value }}</span>
-        </div>
-        <div class="form-canvas-toolbar">
-          <span class="cost-pill" data-testid="monthly-cost">预估月费：¥{{ estimatedMonthlyCost.toLocaleString() }}</span>
-          <button
-            type="button"
-            class="action-button"
-            :disabled="scope.undoStack.length === 0"
-            @click="handleUndoLastBatch"
-          >
-            撤销上轮 AI 填充
-          </button>
-          <button type="button" class="action-button" @click="resetFormState">重置表单</button>
-        </div>
-      </div>
-
-      <div class="ai-prompt-bar" data-testid="ai-prompt-bar">
-        <div class="ai-prompt-presets" role="group" aria-label="快捷演示任务">
-          <button
-            v-for="task in PROMPT_TASKS"
-            :key="task.id"
-            type="button"
-            class="prompt-chip"
-            :class="{ 'is-active': selectedPromptId === task.id }"
-            :disabled="busy"
-            @click="selectedPromptId = task.id"
-          >
-            {{ task.label }}
-          </button>
-          <label class="demo-speed-toggle">
-            <input v-model="visualStepDemo" type="checkbox" :disabled="busy" />
-            <span>逐步演示（红框依次高亮）</span>
-          </label>
-        </div>
-        <div class="ai-prompt-input-row">
-          <div class="ai-prompt-preview" data-testid="prompt-preview">
-            <span class="prompt-tag">预设指令</span>
-            <span>{{ currentPromptTask.prompt }}</span>
-          </div>
-          <button
-            type="button"
-            class="primary-button send-button"
-            data-testid="prompt-send-btn"
-            :disabled="!ready || busy"
-            @click="handleSendPromptTask"
-          >
-            {{ busy ? '执行中…' : 'Send 发送执行' }}
-          </button>
-        </div>
-        <div
-          v-if="scope.activeTarget.value"
-          class="ai-live-trace"
-          data-testid="active-step-banner"
-          aria-live="polite"
-        >
-          <span class="live-red-dot" aria-hidden="true"></span>
-          <span>
-            正在执行第 <strong>{{ scope.activeTarget.value.current }} / {{ scope.activeTarget.value.total }}</strong> 项：
-            <code>{{ scope.activeTarget.value.label }}</code>
-          </span>
-        </div>
-      </div>
-
-      <AiForm :ai-scope="scope" :model="order" :rules="rules" label-position="top">
-        <div class="form-section-block">
-          <h3 class="form-section-title">1. 基础信息（自动登记 + 120 部门远程/级联选项）</h3>
-          <div class="form-grid-2">
-            <AiFormItem prop="basic.projectName" label="项目名称" ai-hint="立项业务名称">
-              <AiInput v-model="order.basic.projectName" placeholder="例如：华东金融风控平台" />
-            </AiFormItem>
-            <AiFormItem prop="basic.env" label="部署环境" ai-hint="选择 prod 将展开生产合规必填项">
-              <AiRadioGroup v-model="order.basic.env" :options="ENV_OPTIONS" />
-            </AiFormItem>
-            <AiFormItem prop="basic.region" label="可用区" ai-hint="切换可用区会联动更新可选部门范围">
-              <AiSelect v-model="order.basic.region" :options="REGION_OPTIONS" />
-            </AiFormItem>
-            <AiFormItem prop="basic.departmentId" label="归属部门（120+ 选项）" ai-hint="请先用 ui_query(options) 检索">
-              <AiSelect
-                v-model="order.basic.departmentId"
-                :options-source="departments"
-                placeholder="输入关键词检索部门"
-                clearable
-              />
-            </AiFormItem>
-            <AiFormItem prop="basic.launchDate" label="预计上线日期">
-              <AiDatePicker v-model="order.basic.launchDate" />
-            </AiFormItem>
-            <AiFormItem prop="basic.ownerEmail" label="负责人邮箱">
-              <AiInput v-model="order.basic.ownerEmail" placeholder="name@example.com" />
-            </AiFormItem>
-          </div>
-
-          <div
-            class="picker-bar"
-            :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker:owners' }"
-            data-ai-ref="picker:owners"
-            :data-ai-active="scope.activeTarget.value?.ref === 'picker:owners' ? 'true' : undefined"
-          >
-            <div class="picker-summary">
-              <span class="picker-label">项目负责人（分页弹窗表格）：</span>
-              <span v-if="!order.owners.length" class="picker-empty" data-testid="selected-owners">暂未选择</span>
-              <span v-else class="owner-chip-list" data-testid="selected-owners">
-                <span v-for="owner in order.owners" :key="owner.id" class="owner-chip">
-                  {{ owner.name }}（{{ owner.dept }}）
-                </span>
-              </span>
-            </div>
-            <button type="button" class="action-button" @click="openOwnerDialog">
-              打开负责人选择弹窗
-            </button>
-          </div>
-        </div>
-
-        <div class="form-section-block">
-          <div class="form-section-head">
-            <h3 class="form-section-title">2. 资源规格明细（可编辑集合 · 稳定 rowId 寻址）</h3>
-            <button type="button" class="action-button" @click="addResourceRow()">+ 新增资源行</button>
-          </div>
-          <div
-            class="resource-table-wrap"
-            :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'collection:resources' }"
-            :data-ai-active="scope.activeTarget.value?.ref === 'collection:resources' ? 'true' : undefined"
-          >
-            <table class="resource-table" data-testid="resources-table">
-              <thead>
-                <tr>
-                  <th>rowId</th>
-                  <th>节点角色</th>
-                  <th>CPU (核)</th>
-                  <th>内存 (GB)</th>
-                  <th>节点数</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="(row, idx) in order.resources"
-                  :key="row.rowId"
-                  :data-rowid="row.rowId"
-                  :data-ai-ref="`resources:${row.rowId}`"
-                  :class="{ 'is-ai-active': scope.activeTarget.value?.ref === `resources:${row.rowId}` }"
-                  :data-ai-active="scope.activeTarget.value?.ref === `resources:${row.rowId}` ? 'true' : undefined"
-                >
-                  <td><code>{{ row.rowId }}</code></td>
-                  <td>
-                    <select v-model="row.role" class="native-compact-select" aria-label="节点角色" @change="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null">
-                      <option v-for="opt in ROLE_OPTIONS" :key="opt.value" :value="opt.value">
-                        {{ opt.label }}
-                      </option>
-                    </select>
-                  </td>
-                  <td>
-                    <input v-model.number="row.cpu" type="number" min="1" max="128" class="native-compact-input" aria-label="CPU" @input="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null" />
-                  </td>
-                  <td>
-                    <input v-model.number="row.memory" type="number" min="1" max="512" class="native-compact-input" aria-label="内存" @input="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null" />
-                  </td>
-                  <td>
-                    <input v-model.number="row.count" type="number" min="1" max="50" class="native-compact-input" aria-label="节点数" @input="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null" />
-                  </td>
-                  <td class="resource-row-actions">
-                    <button type="button" class="text-button" :disabled="idx === 0" @click="moveResourceRowUp(idx)">上移</button>
-                    <button type="button" class="text-button danger-text" @click="removeResourceRow(row.rowId)">删除</button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="form-section-block">
-          <h3 class="form-section-title">3. 网络与合规配置（条件显隐动态联动）</h3>
-          <div class="form-grid-2">
-            <AiFormItem prop="compliance.dataLevel" label="数据安全分级">
-              <AiSelect v-model="order.compliance.dataLevel" :options="DATA_LEVEL_OPTIONS" />
-            </AiFormItem>
-            <AiFormItem prop="compliance.publicAccess" label="是否需要公网访问" ai-hint="开启后展开公网带宽与 CIDR 白名单">
-              <AiSwitch v-model="order.compliance.publicAccess" />
-            </AiFormItem>
-
-            <template v-if="order.basic.env === 'prod'">
-              <AiFormItem prop="compliance.drLevel" label="容灾等级（生产必填）">
-                <AiSelect v-model="order.compliance.drLevel" :options="DR_LEVEL_OPTIONS" />
-              </AiFormItem>
-              <AiFormItem prop="compliance.sla" label="SLA 目标（生产必填）">
-                <AiRadioGroup v-model="order.compliance.sla" :options="SLA_OPTIONS" />
-              </AiFormItem>
-              <AiFormItem prop="compliance.approver" label="变更审批人（生产必填）">
-                <AiSelect v-model="order.compliance.approver" :options="APPROVER_OPTIONS" />
-              </AiFormItem>
-            </template>
-
-            <template v-if="order.compliance.publicAccess">
-              <AiFormItem prop="compliance.bandwidthMbps" label="公网带宽 Mbps（公网必填）">
-                <AiNumeric v-model="order.compliance.bandwidthMbps" :min="1" :max="1000" :step="10" />
-              </AiFormItem>
-              <AiFormItem prop="compliance.cidrWhitelist" label="允许访问网段 CIDR（公网必填）">
-                <AiInput v-model="order.compliance.cidrWhitelist" placeholder="例如：10.20.0.0/16" />
-              </AiFormItem>
-            </template>
-          </div>
-        </div>
-
-        <div class="form-section-block">
-          <h3 class="form-section-title">4. 交付说明与高危提交门禁</h3>
-          <div class="form-grid-2">
-            <AiFormItem prop="delivery.notes" label="业务备注">
-              <AiInput v-model="order.delivery.notes" type="textarea" :rows="2" placeholder="补充架构或上线窗口说明" />
-            </AiFormItem>
-            <AiFormItem prop="delivery.notifyStakeholders" label="同步通知干系人">
-              <AiSwitch v-model="order.delivery.notifyStakeholders" />
-            </AiFormItem>
-          </div>
-        </div>
-      </AiForm>
-
-      <div v-if="pendingConfirmInfo" class="confirm-banner" data-testid="confirm-banner">
-        <div>
-          <strong>人工确认门禁已拦截：</strong>动作 <code>{{ pendingConfirmInfo.action }}</code>
-          （绑定 <code>dataRevision={{ pendingConfirmInfo.dataRevision }}</code>，<code>opId={{ pendingConfirmInfo.opId }}</code>）
-        </div>
-        <div class="confirm-actions">
-          <button type="button" class="primary-button" @click="confirmPendingSubmit">确认并执行提交</button>
-          <button type="button" class="action-button" @click="pendingConfirmInfo = null">取消</button>
-        </div>
-      </div>
-
-      <div v-if="submitHistory.length" class="submit-history" data-testid="submit-history">
-        最近提交记录：<code>{{ submitHistory[0].orderId }}</code> · {{ submitHistory[0].projectName }}
-        （{{ submitHistory[0].env }}，预估月费 ¥{{ submitHistory[0].monthlyCost }}，共 {{ submitHistory.length }} 次提交）
-      </div>
-
-      <div class="canvas-footer">
-        <span class="canvas-label">Bridge 原语工具</span>
-        <code>ui_snapshot</code> <code>ui_act</code> <code>ui_query</code>
-      </div>
-    </section>
-
-    <section v-if="comparisonReport" class="panel comparison-panel" data-testid="comparison-report">
-      <div class="panel-heading">
-        <div>
-          <h2>Layer 1 实测效率对照（纯前端确定性受控回放）</h2>
-          <p class="panel-description">
-            相同初始状态、目标状态与同一套有效写入器下实测；仅反映前端 WebMCP 协议调用效率，不代表真实 LLM 理解率或总 Token。
-          </p>
-        </div>
-      </div>
-      <div class="comparison-grid">
-        <div class="metric-card">
-          <span class="metric-label">Bridge 工具数 / 文档总工具数</span>
-          <strong>{{ comparisonReport.bridgeToolCount }} / {{ comparisonReport.totalRegisteredToolsInDoc }}</strong>
-          <span class="metric-sub">Bridge Schema 总字节：{{ comparisonReport.bridgeSchemaBytes }} B</span>
-        </div>
-        <div class="metric-card is-highlight">
-          <span class="metric-label">区域聚合批量模式</span>
-          <strong>{{ comparisonReport.batchCalls }} 次调用 · {{ comparisonReport.batchDurationMs }} ms</strong>
-          <span class="metric-sub">请求+返回总字节：{{ comparisonReport.batchPayloadBytes }} B</span>
-        </div>
-        <div class="metric-card">
-          <span class="metric-label">逐字段顺序模式（受控基线）</span>
-          <strong>{{ comparisonReport.sequentialCalls }} 次调用 · {{ comparisonReport.sequentialDurationMs }} ms</strong>
-          <span class="metric-sub">请求+返回总字节：{{ comparisonReport.sequentialPayloadBytes }} B</span>
-        </div>
-      </div>
-    </section>
-
-    <div class="workbench">
-      <section class="panel command-panel" aria-labelledby="command-title">
-        <div class="panel-heading">
-          <div>
-            <h2 id="command-title">预设 WebMCP 协议调用剧本</h2>
-            <p class="panel-description">点击下方预设剧本直接调用真实 <code>document.modelContext</code>，或自由编辑 JSON 参数。</p>
-          </div>
-        </div>
-        <fieldset class="command-fieldset" :disabled="!ready || busy">
-          <legend class="sr-only">通过 WebMCP 调用页面级表单 Bridge</legend>
-          <div class="quick-actions">
-            <button type="button" class="action-button" @click="refreshTools">列出工具</button>
-            <button
-              type="button"
-              class="action-button"
-              @click="invokeTool(BRIDGE_TOOL_NAMES.snapshot, { scope: 'cloud-order' })"
-            >
-              读取快照
-            </button>
-            <button
-              type="button"
-              class="action-button"
-              @click="
-                invokeTool(BRIDGE_TOOL_NAMES.query, {
-                  scope: 'cloud-order',
-                  query: 'options',
-                  ref: 'basic.departmentId',
-                  keyword: '金融',
-                  page: 1,
-                  pageSize: 5
-                })
-              "
-            >
-              检索部门 (ui_query)
-            </button>
-            <button
-              type="button"
-              class="action-button"
-              @click="invokeTool(BRIDGE_TOOL_NAMES.act, PRESET_BATCH_FILL)"
-            >
-              一键批量填充生产立项
-            </button>
-            <button type="button" class="action-button" @click="runModalPickerWorkflow">
-              弹窗交互选负责人
-            </button>
-            <button
-              type="button"
-              class="action-button"
-              @click="
-                invokeTool(BRIDGE_TOOL_NAMES.act, {
-                  scope: 'cloud-order',
-                  mode: 'stop_on_error',
-                  steps: [
-                    { op: 'patch', values: { 'basic.region': '华东一区（上海）' } },
-                    { op: 'submit' }
-                  ]
-                })
-              "
-            >
-              测试严格匹配拒绝
-            </button>
-            <button type="button" class="action-button" @click="startNewSubmitIntent">
-              提交申请（确认门禁）
-            </button>
-            <button type="button" class="action-button" @click="runControlledComparison">
-              运行 Layer 1 受控对照
-            </button>
-          </div>
-
-          <div class="editor-heading">
-            <label for="arguments">工具参数（当前目标：<code>{{ activeToolName }}</code>）</label>
-            <div class="tool-selector">
-              <button
-                v-for="name in Object.values(BRIDGE_TOOL_NAMES)"
-                :key="name"
-                type="button"
-                class="mini-tab"
-                :class="{ 'is-active': activeToolName === name }"
-                @click="activeToolName = name"
+    <div class="scene-split">
+      <section class="panel canvas-panel" aria-labelledby="canvas-title">
+        <div class="panel-heading form-panel-heading">
+          <div class="panel-title-group">
+            <span class="panel-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                <rect
+                  x="3.25"
+                  y="3.25"
+                  width="13.5"
+                  height="13.5"
+                  rx="2"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+                <path
+                  d="M6.5 7.5h7M6.5 10.5h7M6.5 13.5h4.5"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </span>
+            <div>
+              <h2 id="canvas-title">企业级云资源与项目立项申请单</h2>
+              <span class="subtle-label"
+                >cloud-order · dataRev {{ scope.dataRevision.value }} · schemaRev
+                {{ scope.schemaRevision.value }}</span
               >
-                {{ name }}
+            </div>
+          </div>
+          <div class="form-canvas-toolbar">
+            <span class="cost-pill" data-testid="monthly-cost"
+              >预估月费：¥{{ estimatedMonthlyCost.toLocaleString() }}</span
+            >
+            <button
+              type="button"
+              class="action-button"
+              :disabled="scope.undoStack.length === 0"
+              @click="handleUndoLastBatch"
+            >
+              撤销上轮 AI 填充
+            </button>
+            <button type="button" class="action-button" @click="resetFormState">重置表单</button>
+          </div>
+        </div>
+
+        <div class="form-canvas-body">
+          <AiForm :ai-scope="scope" :model="order" :rules="rules" label-position="top">
+            <div class="form-section-block">
+              <h3 class="form-section-title">
+                <span class="section-step">01</span>基础信息（自动登记 + 120 部门远程/级联选项）
+              </h3>
+              <div class="form-grid-2">
+                <AiFormItem prop="basic.projectName" label="项目名称" ai-hint="立项业务名称">
+                  <AiInput v-model="order.basic.projectName" placeholder="例如：华东金融风控平台" />
+                </AiFormItem>
+                <AiFormItem prop="basic.env" label="部署环境" ai-hint="选择 prod 将展开生产合规必填项">
+                  <AiRadioGroup v-model="order.basic.env" :options="ENV_OPTIONS" />
+                </AiFormItem>
+                <AiFormItem prop="basic.region" label="可用区" ai-hint="切换可用区会联动更新可选部门范围">
+                  <AiSelect v-model="order.basic.region" :options="REGION_OPTIONS" />
+                </AiFormItem>
+                <AiFormItem prop="basic.departmentId" label="归属部门（120+ 选项）" ai-hint="请先用 ui_query(options) 检索">
+                  <AiSelect
+                    v-model="order.basic.departmentId"
+                    :options-source="departments"
+                    placeholder="输入关键词检索部门"
+                    clearable
+                  />
+                </AiFormItem>
+                <AiFormItem prop="basic.launchDate" label="预计上线日期">
+                  <AiDatePicker v-model="order.basic.launchDate" />
+                </AiFormItem>
+                <AiFormItem prop="basic.ownerEmail" label="负责人邮箱">
+                  <AiInput v-model="order.basic.ownerEmail" placeholder="name@example.com" />
+                </AiFormItem>
+              </div>
+
+              <div
+                class="picker-bar"
+                :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'picker:owners' }"
+                data-ai-ref="picker:owners"
+                :data-ai-active="scope.activeTarget.value?.ref === 'picker:owners' ? 'true' : undefined"
+              >
+                <div class="picker-summary">
+                  <span class="picker-label">项目负责人（分页弹窗表格）：</span>
+                  <span v-if="!order.owners.length" class="picker-empty" data-testid="selected-owners"
+                    >暂未选择</span
+                  >
+                  <span v-else class="owner-chip-list" data-testid="selected-owners">
+                    <span v-for="owner in order.owners" :key="owner.id" class="owner-chip">
+                      {{ owner.name }}（{{ owner.dept }}）
+                    </span>
+                  </span>
+                </div>
+                <button type="button" class="action-button" @click="openOwnerDialog">
+                  打开负责人选择弹窗
+                </button>
+              </div>
+            </div>
+
+            <div class="form-section-block">
+              <div class="form-section-head">
+                <h3 class="form-section-title">
+                  <span class="section-step">02</span>资源规格明细（可编辑集合 · 稳定 rowId 寻址）
+                </h3>
+                <button type="button" class="action-button" @click="addResourceRow()">
+                  + 新增资源行
+                </button>
+              </div>
+              <div
+                class="resource-table-wrap"
+                :class="{ 'is-ai-active': scope.activeTarget.value?.ref === 'collection:resources' }"
+                :data-ai-active="
+                  scope.activeTarget.value?.ref === 'collection:resources' ? 'true' : undefined
+                "
+              >
+                <table class="resource-table" data-testid="resources-table">
+                  <thead>
+                    <tr>
+                      <th>rowId</th>
+                      <th>节点角色</th>
+                      <th>CPU (核)</th>
+                      <th>内存 (GB)</th>
+                      <th>节点数</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="(row, idx) in order.resources"
+                      :key="row.rowId"
+                      :data-rowid="row.rowId"
+                      :data-ai-ref="`resources:${row.rowId}`"
+                      :class="{
+                        'is-ai-active': scope.activeTarget.value?.ref === `resources:${row.rowId}`
+                      }"
+                      :data-ai-active="
+                        scope.activeTarget.value?.ref === `resources:${row.rowId}`
+                          ? 'true'
+                          : undefined
+                      "
+                    >
+                      <td>
+                        <code>{{ row.rowId }}</code>
+                      </td>
+                      <td>
+                        <select
+                          v-model="row.role"
+                          class="native-compact-select"
+                          aria-label="节点角色"
+                          @change="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null"
+                        >
+                          <option v-for="opt in ROLE_OPTIONS" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
+                          </option>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          v-model.number="row.cpu"
+                          type="number"
+                          min="1"
+                          max="128"
+                          class="native-compact-input"
+                          aria-label="CPU"
+                          @input="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null"
+                        />
+                      </td>
+                      <td>
+                        <input
+                          v-model.number="row.memory"
+                          type="number"
+                          min="1"
+                          max="512"
+                          class="native-compact-input"
+                          aria-label="内存"
+                          @input="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null"
+                        />
+                      </td>
+                      <td>
+                        <input
+                          v-model.number="row.count"
+                          type="number"
+                          min="1"
+                          max="50"
+                          class="native-compact-input"
+                          aria-label="节点数"
+                          @input="scope.bumpDataRevision({ source: 'user' }); pendingConfirmInfo = null"
+                        />
+                      </td>
+                      <td class="resource-row-actions">
+                        <button
+                          type="button"
+                          class="text-button"
+                          :disabled="idx === 0"
+                          @click="moveResourceRowUp(idx)"
+                        >
+                          上移
+                        </button>
+                        <button
+                          type="button"
+                          class="text-button danger-text"
+                          @click="removeResourceRow(row.rowId)"
+                        >
+                          删除
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="form-section-block">
+              <h3 class="form-section-title">
+                <span class="section-step">03</span>网络与合规配置（条件显隐动态联动）
+              </h3>
+              <div class="form-grid-2">
+                <AiFormItem prop="compliance.dataLevel" label="数据安全分级">
+                  <AiSelect v-model="order.compliance.dataLevel" :options="DATA_LEVEL_OPTIONS" />
+                </AiFormItem>
+                <AiFormItem
+                  prop="compliance.publicAccess"
+                  label="是否需要公网访问"
+                  ai-hint="开启后展开公网带宽与 CIDR 白名单"
+                >
+                  <AiSwitch v-model="order.compliance.publicAccess" />
+                </AiFormItem>
+
+                <template v-if="order.basic.env === 'prod'">
+                  <AiFormItem prop="compliance.drLevel" label="容灾等级（生产必填）">
+                    <AiSelect v-model="order.compliance.drLevel" :options="DR_LEVEL_OPTIONS" />
+                  </AiFormItem>
+                  <AiFormItem prop="compliance.sla" label="SLA 目标（生产必填）">
+                    <AiRadioGroup v-model="order.compliance.sla" :options="SLA_OPTIONS" />
+                  </AiFormItem>
+                  <AiFormItem prop="compliance.approver" label="变更审批人（生产必填）">
+                    <AiSelect v-model="order.compliance.approver" :options="APPROVER_OPTIONS" />
+                  </AiFormItem>
+                </template>
+
+                <template v-if="order.compliance.publicAccess">
+                  <AiFormItem prop="compliance.bandwidthMbps" label="公网带宽 Mbps（公网必填）">
+                    <AiNumeric
+                      v-model="order.compliance.bandwidthMbps"
+                      :min="1"
+                      :max="1000"
+                      :step="10"
+                    />
+                  </AiFormItem>
+                  <AiFormItem prop="compliance.cidrWhitelist" label="允许访问网段 CIDR（公网必填）">
+                    <AiInput
+                      v-model="order.compliance.cidrWhitelist"
+                      placeholder="例如：10.20.0.0/16"
+                    />
+                  </AiFormItem>
+                </template>
+              </div>
+            </div>
+
+            <div class="form-section-block">
+              <h3 class="form-section-title">
+                <span class="section-step">04</span>交付说明与高危提交门禁
+              </h3>
+              <div class="form-grid-2">
+                <AiFormItem prop="delivery.notes" label="业务备注">
+                  <AiInput
+                    v-model="order.delivery.notes"
+                    type="textarea"
+                    :rows="2"
+                    placeholder="补充架构或上线窗口说明"
+                  />
+                </AiFormItem>
+                <AiFormItem prop="delivery.notifyStakeholders" label="同步通知干系人">
+                  <AiSwitch v-model="order.delivery.notifyStakeholders" />
+                </AiFormItem>
+              </div>
+            </div>
+          </AiForm>
+
+          <div v-if="pendingConfirmInfo" class="confirm-banner" data-testid="confirm-banner">
+            <div>
+              <strong>人工确认门禁已拦截：</strong>动作 <code>{{ pendingConfirmInfo.action }}</code>
+              （绑定 <code>dataRevision={{ pendingConfirmInfo.dataRevision }}</code>，<code>opId={{ pendingConfirmInfo.opId }}</code>）
+            </div>
+            <div class="confirm-actions">
+              <button type="button" class="primary-button" @click="confirmPendingSubmit">
+                确认并执行提交
+              </button>
+              <button type="button" class="action-button" @click="pendingConfirmInfo = null">
+                取消
               </button>
             </div>
           </div>
-          <textarea
-            id="arguments"
-            v-model="argumentsText"
-            class="argument-editor"
-            rows="8"
-            spellcheck="false"
-            aria-describedby="argument-help"
-          ></textarea>
-          <div class="editor-footer">
-            <span id="argument-help">支持直接编辑 JSON 调试 <code>ui_snapshot / ui_act / ui_query</code>。</span>
-            <button type="button" class="primary-button" @click="invokeTool(activeToolName)">
-              调用工具
-            </button>
+
+          <div v-if="submitHistory.length" class="submit-history" data-testid="submit-history">
+            最近提交记录：<code>{{ submitHistory[0].orderId }}</code> ·
+            {{ submitHistory[0].projectName }} （{{ submitHistory[0].env }}，预估月费 ¥{{
+              submitHistory[0].monthlyCost
+            }}，共 {{ submitHistory.length }} 次提交）
           </div>
-        </fieldset>
-        <p v-if="statusMessage" class="info-message" data-testid="form-status">{{ statusMessage }}</p>
-        <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+        </div>
+
+        <div class="canvas-footer">
+          <span class="canvas-label">Bridge 原语工具</span>
+          <code>ui_snapshot</code> <code>ui_act</code> <code>ui_query</code>
+        </div>
       </section>
 
-      <section class="panel result-panel" aria-labelledby="feedback-title" :aria-busy="busy">
+      <section class="panel mcp-panel" aria-labelledby="command-title" :aria-busy="busy">
         <div class="panel-heading">
-          <div>
-            <h2 id="feedback-title">调用反馈</h2>
-            <p class="panel-description">查看真实 WebMCP 请求与解码后的结构化返回。</p>
+          <div class="panel-title-group">
+            <span class="panel-icon" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                <path
+                  d="M6.5 7l-3 3 3 3M13.5 7l3 3-3 3M11.2 4.5l-2.4 11"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+            <div>
+              <h2 id="command-title">WebMCP 工具操作与展示</h2>
+              <p class="panel-description">
+                选择快捷指令或编辑 <code>ui_snapshot / ui_act / ui_query</code> 参数，实时观测反馈。
+              </p>
+            </div>
           </div>
           <span
             class="feedback-state"
@@ -1283,33 +1236,213 @@ async function copyResult() {
             {{ busy ? '执行中' : error ? '调用异常' : request ? '已完成' : '等待调用' }}
           </span>
         </div>
-        <div class="inspector-section request-section">
-          <div class="inspector-label">
-            <h3>请求</h3>
-            <span class="code-label">REQUEST</span>
-          </div>
-          <pre data-testid="request">{{
-            request ? JSON.stringify(request, null, 2) : '// 点击左侧预设剧本或编辑参数后调用'
-          }}</pre>
-        </div>
-        <div class="inspector-section response-section">
-          <div class="inspector-label">
-            <h3>返回结果</h3>
-            <button
-              type="button"
-              class="text-button"
-              :disabled="result === null"
-              @click="copyResult"
+
+        <div class="mcp-controls">
+          <div class="ai-prompt-bar" data-testid="ai-prompt-bar">
+            <div class="ai-prompt-presets" role="group" aria-label="快捷演示任务">
+              <button
+                v-for="task in PROMPT_TASKS"
+                :key="task.id"
+                type="button"
+                class="prompt-chip"
+                :class="{ 'is-active': selectedPromptId === task.id }"
+                :disabled="busy"
+                @click="selectedPromptId = task.id"
+              >
+                {{ task.label }}
+              </button>
+              <label class="demo-speed-toggle">
+                <input v-model="visualStepDemo" type="checkbox" :disabled="busy" />
+                <span>逐步演示（红框依次高亮）</span>
+              </label>
+            </div>
+            <div class="ai-prompt-input-row">
+              <div class="ai-prompt-preview" data-testid="prompt-preview">
+                <span class="prompt-tag">预设指令</span>
+                <span>{{ currentPromptTask.prompt }}</span>
+              </div>
+              <button
+                type="button"
+                class="primary-button send-button"
+                data-testid="prompt-send-btn"
+                :disabled="!ready || busy"
+                @click="handleSendPromptTask"
+              >
+                {{ busy ? '执行中…' : 'Send 发送执行' }}
+              </button>
+            </div>
+            <div
+              v-if="scope.activeTarget.value"
+              class="ai-live-trace"
+              data-testid="active-step-banner"
+              aria-live="polite"
             >
-              {{ copied || '复制结果' }}
-            </button>
+              <span class="live-red-dot" aria-hidden="true"></span>
+              <span>
+                正在执行第
+                <strong>{{ scope.activeTarget.value.current }} / {{ scope.activeTarget.value.total }}</strong>
+                项：<code>{{ scope.activeTarget.value.label }}</code>
+              </span>
+            </div>
           </div>
-          <pre data-testid="result">{{
-            result ? JSON.stringify(result, null, 2) : '// 工具返回结果将在这里显示'
-          }}</pre>
+
+          <fieldset class="command-fieldset" :disabled="!ready || busy">
+            <legend class="sr-only">通过 WebMCP 调用页面级表单 Bridge</legend>
+            <div class="quick-actions">
+              <button type="button" class="action-button" @click="refreshTools">列出工具</button>
+              <button
+                type="button"
+                class="action-button"
+                @click="invokeTool(BRIDGE_TOOL_NAMES.snapshot, { scope: 'cloud-order' })"
+              >
+                读取快照
+              </button>
+              <button
+                type="button"
+                class="action-button"
+                @click="
+                  invokeTool(BRIDGE_TOOL_NAMES.query, {
+                    scope: 'cloud-order',
+                    query: 'options',
+                    ref: 'basic.departmentId',
+                    keyword: '金融',
+                    page: 1,
+                    pageSize: 5
+                  })
+                "
+              >
+                检索部门 (ui_query)
+              </button>
+              <button
+                type="button"
+                class="action-button"
+                @click="invokeTool(BRIDGE_TOOL_NAMES.act, PRESET_BATCH_FILL)"
+              >
+                一键批量填充生产立项
+              </button>
+              <button type="button" class="action-button" @click="runModalPickerWorkflow">
+                弹窗交互选负责人
+              </button>
+              <button
+                type="button"
+                class="action-button"
+                @click="
+                  invokeTool(BRIDGE_TOOL_NAMES.act, {
+                    scope: 'cloud-order',
+                    mode: 'stop_on_error',
+                    steps: [
+                      { op: 'patch', values: { 'basic.region': '华东一区（上海）' } },
+                      { op: 'submit' }
+                    ]
+                  })
+                "
+              >
+                测试严格匹配拒绝
+              </button>
+              <button type="button" class="action-button" @click="startNewSubmitIntent">
+                提交申请（确认门禁）
+              </button>
+              <button type="button" class="action-button" @click="runControlledComparison">
+                运行 Layer 1 受控对照
+              </button>
+            </div>
+
+            <div class="editor-heading">
+              <label for="arguments">工具参数（<code>{{ activeToolName }}</code>）</label>
+              <div class="tool-selector">
+                <button
+                  v-for="name in Object.values(BRIDGE_TOOL_NAMES)"
+                  :key="name"
+                  type="button"
+                  class="mini-tab"
+                  :class="{ 'is-active': activeToolName === name }"
+                  @click="activeToolName = name"
+                >
+                  {{ name }}
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="arguments"
+              v-model="argumentsText"
+              class="argument-editor"
+              rows="6"
+              spellcheck="false"
+              aria-describedby="argument-help"
+            ></textarea>
+            <div class="editor-footer">
+              <span id="argument-help">支持直接编辑 JSON 调试 <code>ui_snapshot / ui_act / ui_query</code>。</span>
+              <button type="button" class="primary-button" @click="invokeTool(activeToolName)">
+                调用工具
+              </button>
+            </div>
+          </fieldset>
+          <p v-if="statusMessage" class="info-message" data-testid="form-status">
+            {{ statusMessage }}
+          </p>
+          <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+        </div>
+
+        <div class="mcp-inspector" aria-labelledby="feedback-title">
+          <h3 id="feedback-title" class="sr-only">调用反馈</h3>
+          <div class="inspector-section request-section">
+            <div class="inspector-label">
+              <h4>请求</h4>
+              <span class="code-label">REQUEST</span>
+            </div>
+            <pre data-testid="request">{{
+              request ? JSON.stringify(request, null, 2) : '// 点击上方预设剧本或编辑参数后调用'
+            }}</pre>
+          </div>
+          <div class="inspector-section response-section">
+            <div class="inspector-label">
+              <h4>返回结果</h4>
+              <button
+                type="button"
+                class="text-button"
+                :disabled="result === null"
+                @click="copyResult"
+              >
+                {{ copied || '复制结果' }}
+              </button>
+            </div>
+            <pre data-testid="result">{{
+              result ? JSON.stringify(result, null, 2) : '// 工具返回结果将在这里显示'
+            }}</pre>
+          </div>
         </div>
       </section>
     </div>
+
+    <section v-if="comparisonReport" class="panel comparison-panel" data-testid="comparison-report">
+      <div class="panel-heading">
+        <div>
+          <h2>Layer 1 实测效率对照（纯前端确定性受控回放）</h2>
+          <p class="panel-description">
+            相同初始状态、目标状态与同一套有效写入器下实测；仅反映前端 WebMCP 协议调用效率，不代表真实 LLM 理解率或总 Token。
+          </p>
+        </div>
+      </div>
+      <div class="comparison-body">
+        <div class="comparison-grid">
+          <div class="metric-card">
+            <span class="metric-label">Bridge 工具数 / 文档总工具数</span>
+            <strong>{{ comparisonReport.bridgeToolCount }} / {{ comparisonReport.totalRegisteredToolsInDoc }}</strong>
+            <span class="metric-sub">Bridge Schema 总字节：{{ comparisonReport.bridgeSchemaBytes }} B</span>
+          </div>
+          <div class="metric-card is-highlight">
+            <span class="metric-label">区域聚合批量模式</span>
+            <strong>{{ comparisonReport.batchCalls }} 次调用 · {{ comparisonReport.batchDurationMs }} ms</strong>
+            <span class="metric-sub">请求+返回总字节：{{ comparisonReport.batchPayloadBytes }} B</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">逐字段顺序模式（受控基线）</span>
+            <strong>{{ comparisonReport.sequentialCalls }} 次调用 · {{ comparisonReport.sequentialDurationMs }} ms</strong>
+            <span class="metric-sub">请求+返回总字节：{{ comparisonReport.sequentialPayloadBytes }} B</span>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- Paginated searchable modal picker dialog -->
     <TinyDialogBox

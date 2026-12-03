@@ -152,9 +152,11 @@ onBeforeUnmount(() => {
               </span>
               <span class="nav-content">
                 <span class="nav-title">{{ scene.title }}</span>
-                <span class="nav-meta">{{ scene.category }}</span>
+                <span class="nav-meta-row">
+                  <span class="nav-meta">{{ scene.category }}</span>
+                  <span class="nav-badge is-ready">{{ scene.badge }}</span>
+                </span>
               </span>
-              <span class="nav-badge is-ready">{{ scene.badge }}</span>
             </button>
           </li>
         </ul>
@@ -222,9 +224,11 @@ onBeforeUnmount(() => {
               </span>
               <span class="nav-content">
                 <span class="nav-title">{{ item.title }}</span>
-                <span class="nav-meta">{{ item.category }}</span>
+                <span class="nav-meta-row">
+                  <span class="nav-meta">{{ item.category }}</span>
+                  <span class="nav-badge is-planned">{{ item.badge }}</span>
+                </span>
               </span>
-              <span class="nav-badge is-planned">{{ item.badge }}</span>
             </div>
           </li>
         </ul>

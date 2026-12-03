@@ -1,84 +1,24 @@
 <script setup>
 defineProps({
-  sidebarCollapsed: {
-    type: Boolean,
-    default: false
+  scenes: {
+    type: Array,
+    required: true
   },
-  mobileDrawerOpen: {
-    type: Boolean,
-    default: false
-  },
-  activeSceneTitle: {
+  activeSceneId: {
     type: String,
-    default: ''
+    required: true
   }
 })
 
-const emit = defineEmits(['toggle-desktop-sidebar', 'toggle-mobile-drawer'])
+const emit = defineEmits(['select-scene'])
 </script>
 
 <template>
   <header class="app-header">
-    <div class="header-left">
-      <button
-        type="button"
-        class="icon-btn mobile-only"
-        :aria-expanded="mobileDrawerOpen"
-        aria-controls="scene-sidebar"
-        aria-label="切换场景导航抽屉"
-        @click="emit('toggle-mobile-drawer')"
-      >
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-          <path
-            d="M3 5.5h14M3 10h14M3 14.5h14"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-          />
-        </svg>
-      </button>
-
-      <button
-        type="button"
-        class="icon-btn desktop-only"
-        :aria-expanded="!sidebarCollapsed"
-        aria-controls="scene-sidebar"
-        :aria-label="sidebarCollapsed ? '展开侧边导航' : '收起侧边导航'"
-        @click="emit('toggle-desktop-sidebar')"
-      >
-        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-          <rect
-            x="2.75"
-            y="3.5"
-            width="14.5"
-            height="13"
-            rx="2.2"
-            stroke="currentColor"
-            stroke-width="1.5"
-          />
-          <path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.5" />
-          <path
-            v-if="sidebarCollapsed"
-            d="M10.5 8l2 2-2 2"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path
-            v-else
-            d="M12.5 8l-2 2 2 2"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
-
+    <div class="header-inner">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
             <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.95" />
             <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.45" />
             <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.45" />
@@ -90,29 +30,39 @@ const emit = defineEmits(['toggle-desktop-sidebar', 'toggle-mobile-drawer'])
             />
           </svg>
         </span>
-        <div class="brand-copy">
-          <span class="brand-title">TinyVue AI 能力示例</span>
-          <span class="brand-subtitle">OpenTiny WebMCP 交互实验台</span>
-        </div>
+        <span class="brand-title">TinyVue AI</span>
       </div>
-    </div>
 
-    <div class="header-right">
-      <a
-        class="header-link"
-        href="https://github.com/hexqi/tinyvue-ai-demo"
-        target="_blank"
-        rel="noopener noreferrer"
-        >GitHub</a
-      >
-      <span class="header-divider desktop-only" aria-hidden="true"></span>
-      <a
-        class="header-link desktop-only"
-        href="https://opentiny.design/tiny-vue"
-        target="_blank"
-        rel="noopener noreferrer"
-        >TinyVue 文档</a
-      >
+      <nav class="header-nav" aria-label="场景切换">
+        <button
+          v-for="scene in scenes"
+          :key="scene.id"
+          type="button"
+          class="header-tab"
+          :class="{ 'is-active': scene.id === activeSceneId }"
+          :aria-current="scene.id === activeSceneId ? 'page' : undefined"
+          @click="emit('select-scene', scene.id)"
+        >
+          {{ scene.title }}
+        </button>
+      </nav>
+
+      <div class="header-right">
+        <a
+          class="header-link"
+          href="https://github.com/hexqi/tinyvue-ai-demo"
+          target="_blank"
+          rel="noopener noreferrer"
+          >GitHub</a
+        >
+        <a
+          class="header-link desktop-only"
+          href="https://opentiny.design/tiny-vue"
+          target="_blank"
+          rel="noopener noreferrer"
+          >TinyVue 文档</a
+        >
+      </div>
     </div>
   </header>
 </template>

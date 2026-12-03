@@ -20,6 +20,8 @@ async function rows(page) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('./')
+  await page.getByRole('button', { name: 'TinyGrid 表格控制' }).click()
+  await expect(page.getByRole('heading', { name: '表格工具调用' })).toBeVisible()
   await expect(page.getByRole('status')).toContainText('WebMCP 已就绪')
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

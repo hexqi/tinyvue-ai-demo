@@ -141,71 +141,28 @@ async function refreshTools() {
 <template>
   <section class="scene-page" aria-labelledby="scene-title">
     <div class="scene-heading">
-      <div>
-        <div class="eyebrow">组件能力 / 数据展示</div>
-        <h1 id="scene-title">表格工具调用<span class="scene-tag">WebMCP</span></h1>
-        <p class="scene-description">
-          把表格操作交给工具。发现、读取、修改，在真实组件中查看每一步的结果。
-        </p>
-      </div>
+      <h1 id="scene-title">表格工具调用</h1>
       <p class="runtime-status" :class="{ 'is-connected': ready }" role="status">
         <span class="status-dot" aria-hidden="true"></span>
-        {{ ready ? `WebMCP 已就绪，发现 ${tools.length} 个工具` : '等待表格工具注册…' }}
+        {{ ready ? 'WebMCP 已就绪' : '等待工具注册…' }}
       </p>
     </div>
 
     <div class="scene-split">
       <section class="panel canvas-panel" aria-labelledby="canvas-title">
         <div class="panel-heading">
-          <div class="panel-title-group">
-            <span class="panel-icon" aria-hidden="true">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
-                <rect
-                  x="2.75"
-                  y="3.5"
-                  width="14.5"
-                  height="13"
-                  rx="2"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                />
-                <path d="M2.75 8h14.5M8 8v8.5" stroke="currentColor" stroke-width="1.5" />
-              </svg>
-            </span>
-            <h2 id="canvas-title">页面区域</h2>
-            <span class="subtle-label">TinyGrid</span>
-          </div>
-          <span class="canvas-note">演示数据 · 刷新后恢复</span>
+          <h2 id="canvas-title">公司信息表格</h2>
         </div>
         <div class="canvas-body">
           <div class="grid-scroll" tabindex="0" aria-label="公司信息表格，可横向滚动">
             <TinyGrid :data="tableData" :columns="columns" :tiny_mcp_config="mcpConfig" />
           </div>
         </div>
-        <div class="canvas-footer">
-          <span class="canvas-label">已连接工具</span><code>{{ toolName }}</code>
-        </div>
       </section>
 
       <section class="panel mcp-panel" aria-labelledby="command-title" :aria-busy="busy">
         <div class="panel-heading">
-          <div class="panel-title-group">
-            <span class="panel-icon" aria-hidden="true">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
-                <path
-                  d="M6.5 7l-3 3 3 3M13.5 7l3 3-3 3M11.2 4.5l-2.4 11"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            <div>
-              <h2 id="command-title">WebMCP 工具操作与展示</h2>
-              <p class="panel-description">执行快捷指令或编辑 JSON 参数，实时查看调用反馈。</p>
-            </div>
-          </div>
+          <h2 id="command-title">WebMCP 工具</h2>
           <span
             class="feedback-state"
             :class="{
@@ -247,7 +204,8 @@ async function refreshTools() {
               </button>
             </div>
             <div class="editor-heading">
-              <label for="arguments">工具参数</label><span class="code-label">JSON</span>
+              <label for="arguments">参数</label>
+              <button type="button" class="primary-button" @click="run()">调用工具</button>
             </div>
             <textarea
               id="arguments"
@@ -255,12 +213,7 @@ async function refreshTools() {
               class="argument-editor"
               rows="5"
               spellcheck="false"
-              aria-describedby="argument-help"
             ></textarea>
-            <div class="editor-footer">
-              <span id="argument-help">支持组合操作，使用字段名指定指令。</span
-              ><button type="button" class="primary-button" @click="run()">调用工具</button>
-            </div>
           </fieldset>
           <p v-if="error" class="error-message" role="alert">{{ error }}</p>
         </div>
@@ -270,10 +223,9 @@ async function refreshTools() {
           <div class="inspector-section request-section">
             <div class="inspector-label">
               <h4>请求</h4>
-              <span class="code-label">REQUEST</span>
             </div>
             <pre data-testid="request">{{
-              request ? JSON.stringify(request, null, 2) : '// 点击上方快捷操作或调用工具查看请求'
+              request ? JSON.stringify(request, null, 2) : '// 暂无请求'
             }}</pre>
           </div>
           <div class="inspector-section response-section">
@@ -285,18 +237,15 @@ async function refreshTools() {
                 :disabled="result === null"
                 @click="copyResult"
               >
-                {{ copied || '复制结果' }}
+                {{ copied || '复制' }}
               </button>
             </div>
             <pre data-testid="result">{{
-              result ? JSON.stringify(result, null, 2) : '// 工具返回结果将在这里显示'
+              result ? JSON.stringify(result, null, 2) : '// 暂无返回'
             }}</pre>
           </div>
         </div>
       </section>
     </div>
-    <footer class="scene-footer">
-      由 TinyVue 组件与 WebMCP 驱动<span>无需大模型、API Key 或后端服务即可体验当前场景</span>
-    </footer>
   </section>
 </template>

@@ -10,10 +10,10 @@
 - 本项目是 **TinyVue AI 能力示例站**，按业务场景持续扩展；不要重新定位成仅展示 TinyGrid 的单一示例。
 - 仓库：`https://github.com/hexqi/tinyvue-ai-demo`，默认分支 `main`。
 - GitHub Pages：`https://hexqi.github.io/tinyvue-ai-demo/`。
-- 当前已实现的真实场景包括：
-  1. **TinyGrid 表格控制**：WebMCP 单组件聚合工具调用（发现工具、读取列与数据、选择、插入、修改、删除）。
-  2. **TinyForm 复杂表单填充（页面/区域级 UI Agent Bridge）**：将 18+ 表单控件、120+ 远程/级联部门选项、可编辑资源明细（稳定 `rowId`）与分页弹窗选人聚合为文档级固定 3 个原语工具（`ui_snapshot` / `ui_act` / `ui_query`），含 Layer 1 纯前端确定性受控对照。
-- 树形检索目前仍是明确标注的规划项，不应呈现为可操作能力。新增入口必须有对应的真实实现。
+- 当前已实现的真实场景包括（默认展示 TinyForm 复杂表单场景）：
+  1. **TinyForm 复杂表单填充（默认场景，页面/区域级 UI Agent Bridge）**：将 18+ 表单控件、120+ 远程/级联部门选项、可编辑资源明细（稳定 `rowId`）与分页弹窗选人聚合为文档级固定 3 个原语工具（`ui_snapshot` / `ui_act` / `ui_query`），含 Layer 1 纯前端确定性受控对照。
+  2. **TinyGrid 表格控制**：WebMCP 单组件聚合工具调用（发现工具、读取列与数据、选择、插入、修改、删除）。
+- 仅展示已真实实现的场景入口，不展示规划中的占位项。
 - 当前场景直接操作浏览器中的真实组件，无需大模型、API Key 或后端；不要将工具调用展示描述为已完成的大模型集成。
 
 ## 技术与依赖边界
@@ -28,10 +28,9 @@
 | 文件                              | 职责                                      |
 | --------------------------------- | ----------------------------------------- |
 | `src/main.js`                     | 统一注册 TinyVue MCP 配置并挂载应用       |
-| `src/App.vue`                     | 页面壳层、场景选择、缓存与响应式导航状态  |
-| `src/components/AppHeader.vue`    | 品牌与站点导航                            |
-| `src/components/SceneSidebar.vue` | 可用/规划场景入口与手机抽屉               |
-| `src/scenes/sceneConfig.js`       | `SCENES`、`PLANNED_SCENES` 与默认场景配置 |
+| `src/App.vue`                     | 页面壳层、顶栏场景切换与 `KeepAlive` 缓存 |
+| `src/components/AppHeader.vue`    | 极简顶栏（品牌、场景切换分段器与外链）    |
+| `src/scenes/sceneConfig.js`       | `SCENES` 与默认场景配置（默认表单场景）   |
 | `src/scenes/GridWebMcpScene.vue`  | 表格场景及真实 WebMCP 调用                |
 | `src/scenes/FormAiScene.vue`      | 复杂表单场景（页面级 Bridge + 弹窗选人）  |
 | `src/scenes/formAiData.js`        | 表单场景选项、120 部门与 16 负责人模拟数据 |
@@ -40,7 +39,7 @@
 | `tests/`                          | 真实工具操作、表单对抗用例、布局与键盘交互回归 |
 
 - 新场景使用独立组件，在 `SCENES` 注册；保持公共壳层可复用，避免将所有场景逻辑堆入 `App.vue`。
-- 界面采用中文浅色工作台：桌面端页面内容区采用左右分栏卡片布局（`.scene-split`，左侧卡片为页面/组件区域 `.canvas-panel`，右侧卡片为统一的 WebMCP 工具操作与调用结果展示区域 `.mcp-panel` 且支持吸顶随动），`<= 1080px` 自动切换为上下堆叠。保持桌面和手机可用，关注字号、对比度和键盘操作。
+- 界面采用极简中性浅色工作台：无侧边栏，场景切换位于顶部导航栏；桌面端页面内容区采用左右分栏卡片布局（`.scene-split`，左侧卡片为页面/组件区域 `.canvas-panel`，右侧卡片为统一的 WebMCP 工具操作与调用结果展示区域 `.mcp-panel` 且支持吸顶随动），`<= 1040px` 自动切换为上下堆叠。保持低噪克制配色、桌面和手机可用。
 - 样式使用站点自身的 class，避免宽泛选择器污染 TinyVue 组件内部元素。
 
 ## WebMCP 行为约束

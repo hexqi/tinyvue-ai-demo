@@ -876,57 +876,20 @@ async function copyResult() {
 <template>
   <section class="scene-page" aria-labelledby="scene-title">
     <div class="scene-heading">
-      <div>
-        <div class="eyebrow">组件能力 / 数据录入 · 页面级 UI Agent Bridge</div>
-        <h1 id="scene-title">复杂表单 AI 填充<span class="scene-tag">3 Tools · WebMCP</span></h1>
-        <p class="scene-description">
-          对标 ui-sdk.dev 范式：将 18+ 表单控件、120+ 远程部门选项、动态资源明细行与分页弹窗选人聚合为固定 3 个页面级 WebMCP 原语工具（<code>ui_snapshot</code> / <code>ui_act</code> / <code>ui_query</code>）。
-        </p>
-      </div>
+      <h1 id="scene-title">复杂表单 AI 填充</h1>
       <p class="runtime-status" :class="{ 'is-connected': ready }" role="status">
         <span class="status-dot" aria-hidden="true"></span>
-        {{
-          ready
-            ? `WebMCP 已就绪，文档共 ${tools.length} 个工具（含 3 个 Bridge 原语）`
-            : '等待 Bridge 工具注册…'
-        }}
+        {{ ready ? 'WebMCP 已就绪' : '等待工具注册…' }}
       </p>
     </div>
 
     <div class="scene-split">
       <section class="panel canvas-panel" aria-labelledby="canvas-title">
         <div class="panel-heading form-panel-heading">
-          <div class="panel-title-group">
-            <span class="panel-icon" aria-hidden="true">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
-                <rect
-                  x="3.25"
-                  y="3.25"
-                  width="13.5"
-                  height="13.5"
-                  rx="2"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                />
-                <path
-                  d="M6.5 7.5h7M6.5 10.5h7M6.5 13.5h4.5"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </span>
-            <div>
-              <h2 id="canvas-title">企业级云资源与项目立项申请单</h2>
-              <span class="subtle-label"
-                >cloud-order · dataRev {{ scope.dataRevision.value }} · schemaRev
-                {{ scope.schemaRevision.value }}</span
-              >
-            </div>
-          </div>
+          <h2 id="canvas-title">云资源与项目立项申请单</h2>
           <div class="form-canvas-toolbar">
-            <span class="cost-pill" data-testid="monthly-cost"
-              >预估月费：¥{{ estimatedMonthlyCost.toLocaleString() }}</span
+            <span class="cost-text" data-testid="monthly-cost"
+              >预估月费 ¥{{ estimatedMonthlyCost.toLocaleString() }}</span
             >
             <button
               type="button"
@@ -942,10 +905,8 @@ async function copyResult() {
 
         <div class="form-canvas-body">
           <AiForm :ai-scope="scope" :model="order" :rules="rules" label-position="top">
-            <div class="form-section-block">
-              <h3 class="form-section-title">
-                <span class="section-step">01</span>基础信息（自动登记 + 120 部门远程/级联选项）
-              </h3>
+            <div class="form-section">
+              <h3 class="form-section-title">基础信息</h3>
               <div class="form-grid-2">
                 <AiFormItem prop="basic.projectName" label="项目名称" ai-hint="立项业务名称">
                   <AiInput v-model="order.basic.projectName" placeholder="例如：华东金融风控平台" />
@@ -956,7 +917,7 @@ async function copyResult() {
                 <AiFormItem prop="basic.region" label="可用区" ai-hint="切换可用区会联动更新可选部门范围">
                   <AiSelect v-model="order.basic.region" :options="REGION_OPTIONS" />
                 </AiFormItem>
-                <AiFormItem prop="basic.departmentId" label="归属部门（120+ 选项）" ai-hint="请先用 ui_query(options) 检索">
+                <AiFormItem prop="basic.departmentId" label="归属部门" ai-hint="请先用 ui_query(options) 检索">
                   <AiSelect
                     v-model="order.basic.departmentId"
                     :options-source="departments"
@@ -979,7 +940,7 @@ async function copyResult() {
                 :data-ai-active="scope.activeTarget.value?.ref === 'picker:owners' ? 'true' : undefined"
               >
                 <div class="picker-summary">
-                  <span class="picker-label">项目负责人（分页弹窗表格）：</span>
+                  <span class="picker-label">项目负责人</span>
                   <span v-if="!order.owners.length" class="picker-empty" data-testid="selected-owners"
                     >暂未选择</span
                   >
@@ -990,16 +951,14 @@ async function copyResult() {
                   </span>
                 </div>
                 <button type="button" class="action-button" @click="openOwnerDialog">
-                  打开负责人选择弹窗
+                  选择负责人
                 </button>
               </div>
             </div>
 
-            <div class="form-section-block">
+            <div class="form-section">
               <div class="form-section-head">
-                <h3 class="form-section-title">
-                  <span class="section-step">02</span>资源规格明细（可编辑集合 · 稳定 rowId 寻址）
-                </h3>
+                <h3 class="form-section-title">资源规格明细</h3>
                 <button type="button" class="action-button" @click="addResourceRow()">
                   + 新增资源行
                 </button>
@@ -1014,7 +973,7 @@ async function copyResult() {
                 <table class="resource-table" data-testid="resources-table">
                   <thead>
                     <tr>
-                      <th>rowId</th>
+                      <th>ID</th>
                       <th>节点角色</th>
                       <th>CPU (核)</th>
                       <th>内存 (GB)</th>
@@ -1108,36 +1067,34 @@ async function copyResult() {
               </div>
             </div>
 
-            <div class="form-section-block">
-              <h3 class="form-section-title">
-                <span class="section-step">03</span>网络与合规配置（条件显隐动态联动）
-              </h3>
+            <div class="form-section">
+              <h3 class="form-section-title">网络与合规</h3>
               <div class="form-grid-2">
                 <AiFormItem prop="compliance.dataLevel" label="数据安全分级">
                   <AiSelect v-model="order.compliance.dataLevel" :options="DATA_LEVEL_OPTIONS" />
                 </AiFormItem>
                 <AiFormItem
                   prop="compliance.publicAccess"
-                  label="是否需要公网访问"
+                  label="公网访问"
                   ai-hint="开启后展开公网带宽与 CIDR 白名单"
                 >
                   <AiSwitch v-model="order.compliance.publicAccess" />
                 </AiFormItem>
 
                 <template v-if="order.basic.env === 'prod'">
-                  <AiFormItem prop="compliance.drLevel" label="容灾等级（生产必填）">
+                  <AiFormItem prop="compliance.drLevel" label="容灾等级">
                     <AiSelect v-model="order.compliance.drLevel" :options="DR_LEVEL_OPTIONS" />
                   </AiFormItem>
-                  <AiFormItem prop="compliance.sla" label="SLA 目标（生产必填）">
+                  <AiFormItem prop="compliance.sla" label="SLA 目标">
                     <AiRadioGroup v-model="order.compliance.sla" :options="SLA_OPTIONS" />
                   </AiFormItem>
-                  <AiFormItem prop="compliance.approver" label="变更审批人（生产必填）">
+                  <AiFormItem prop="compliance.approver" label="变更审批人">
                     <AiSelect v-model="order.compliance.approver" :options="APPROVER_OPTIONS" />
                   </AiFormItem>
                 </template>
 
                 <template v-if="order.compliance.publicAccess">
-                  <AiFormItem prop="compliance.bandwidthMbps" label="公网带宽 Mbps（公网必填）">
+                  <AiFormItem prop="compliance.bandwidthMbps" label="公网带宽 (Mbps)">
                     <AiNumeric
                       v-model="order.compliance.bandwidthMbps"
                       :min="1"
@@ -1145,7 +1102,7 @@ async function copyResult() {
                       :step="10"
                     />
                   </AiFormItem>
-                  <AiFormItem prop="compliance.cidrWhitelist" label="允许访问网段 CIDR（公网必填）">
+                  <AiFormItem prop="compliance.cidrWhitelist" label="CIDR 白名单">
                     <AiInput
                       v-model="order.compliance.cidrWhitelist"
                       placeholder="例如：10.20.0.0/16"
@@ -1155,10 +1112,8 @@ async function copyResult() {
               </div>
             </div>
 
-            <div class="form-section-block">
-              <h3 class="form-section-title">
-                <span class="section-step">04</span>交付说明与高危提交门禁
-              </h3>
+            <div class="form-section">
+              <h3 class="form-section-title">交付说明</h3>
               <div class="form-grid-2">
                 <AiFormItem prop="delivery.notes" label="业务备注">
                   <AiInput
@@ -1177,8 +1132,8 @@ async function copyResult() {
 
           <div v-if="pendingConfirmInfo" class="confirm-banner" data-testid="confirm-banner">
             <div>
-              <strong>人工确认门禁已拦截：</strong>动作 <code>{{ pendingConfirmInfo.action }}</code>
-              （绑定 <code>dataRevision={{ pendingConfirmInfo.dataRevision }}</code>，<code>opId={{ pendingConfirmInfo.opId }}</code>）
+              <strong>待确认提交：</strong><code>{{ pendingConfirmInfo.action }}</code>
+              （rev {{ pendingConfirmInfo.dataRevision }}）
             </div>
             <div class="confirm-actions">
               <button type="button" class="primary-button" @click="confirmPendingSubmit">
@@ -1191,40 +1146,15 @@ async function copyResult() {
           </div>
 
           <div v-if="submitHistory.length" class="submit-history" data-testid="submit-history">
-            最近提交记录：<code>{{ submitHistory[0].orderId }}</code> ·
-            {{ submitHistory[0].projectName }} （{{ submitHistory[0].env }}，预估月费 ¥{{
-              submitHistory[0].monthlyCost
-            }}，共 {{ submitHistory.length }} 次提交）
+            已提交 <code>{{ submitHistory[0].orderId }}</code> · {{ submitHistory[0].projectName }}
+            （共 {{ submitHistory.length }} 次提交）
           </div>
-        </div>
-
-        <div class="canvas-footer">
-          <span class="canvas-label">Bridge 原语工具</span>
-          <code>ui_snapshot</code> <code>ui_act</code> <code>ui_query</code>
         </div>
       </section>
 
       <section class="panel mcp-panel" aria-labelledby="command-title" :aria-busy="busy">
         <div class="panel-heading">
-          <div class="panel-title-group">
-            <span class="panel-icon" aria-hidden="true">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
-                <path
-                  d="M6.5 7l-3 3 3 3M13.5 7l3 3-3 3M11.2 4.5l-2.4 11"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </span>
-            <div>
-              <h2 id="command-title">WebMCP 工具操作与展示</h2>
-              <p class="panel-description">
-                选择快捷指令或编辑 <code>ui_snapshot / ui_act / ui_query</code> 参数，实时观测反馈。
-              </p>
-            </div>
-          </div>
+          <h2 id="command-title">WebMCP 工具</h2>
           <span
             class="feedback-state"
             :class="{
@@ -1253,13 +1183,12 @@ async function copyResult() {
               </button>
               <label class="demo-speed-toggle">
                 <input v-model="visualStepDemo" type="checkbox" :disabled="busy" />
-                <span>逐步演示（红框依次高亮）</span>
+                <span>逐步演示</span>
               </label>
             </div>
             <div class="ai-prompt-input-row">
               <div class="ai-prompt-preview" data-testid="prompt-preview">
-                <span class="prompt-tag">预设指令</span>
-                <span>{{ currentPromptTask.prompt }}</span>
+                {{ currentPromptTask.prompt }}
               </div>
               <button
                 type="button"
@@ -1268,7 +1197,7 @@ async function copyResult() {
                 :disabled="!ready || busy"
                 @click="handleSendPromptTask"
               >
-                {{ busy ? '执行中…' : 'Send 发送执行' }}
+                {{ busy ? '执行中…' : 'Send' }}
               </button>
             </div>
             <div
@@ -1279,8 +1208,8 @@ async function copyResult() {
             >
               <span class="live-red-dot" aria-hidden="true"></span>
               <span>
-                正在执行第
-                <strong>{{ scope.activeTarget.value.current }} / {{ scope.activeTarget.value.total }}</strong>
+                执行第
+                <strong>{{ scope.activeTarget.value.current }}/{{ scope.activeTarget.value.total }}</strong>
                 项：<code>{{ scope.activeTarget.value.label }}</code>
               </span>
             </div>
@@ -1311,7 +1240,7 @@ async function copyResult() {
                   })
                 "
               >
-                检索部门 (ui_query)
+                检索部门
               </button>
               <button
                 type="button"
@@ -1321,7 +1250,7 @@ async function copyResult() {
                 一键批量填充生产立项
               </button>
               <button type="button" class="action-button" @click="runModalPickerWorkflow">
-                弹窗交互选负责人
+                弹窗选负责人
               </button>
               <button
                 type="button"
@@ -1337,7 +1266,7 @@ async function copyResult() {
                   })
                 "
               >
-                测试严格匹配拒绝
+                严格匹配测试
               </button>
               <button type="button" class="action-button" @click="startNewSubmitIntent">
                 提交申请（确认门禁）
@@ -1348,7 +1277,6 @@ async function copyResult() {
             </div>
 
             <div class="editor-heading">
-              <label for="arguments">工具参数（<code>{{ activeToolName }}</code>）</label>
               <div class="tool-selector">
                 <button
                   v-for="name in Object.values(BRIDGE_TOOL_NAMES)"
@@ -1361,21 +1289,18 @@ async function copyResult() {
                   {{ name }}
                 </button>
               </div>
+              <button type="button" class="primary-button" @click="invokeTool(activeToolName)">
+                调用工具
+              </button>
             </div>
+            <label for="arguments" class="sr-only">工具参数</label>
             <textarea
               id="arguments"
               v-model="argumentsText"
               class="argument-editor"
               rows="6"
               spellcheck="false"
-              aria-describedby="argument-help"
             ></textarea>
-            <div class="editor-footer">
-              <span id="argument-help">支持直接编辑 JSON 调试 <code>ui_snapshot / ui_act / ui_query</code>。</span>
-              <button type="button" class="primary-button" @click="invokeTool(activeToolName)">
-                调用工具
-              </button>
-            </div>
           </fieldset>
           <p v-if="statusMessage" class="info-message" data-testid="form-status">
             {{ statusMessage }}
@@ -1388,10 +1313,9 @@ async function copyResult() {
           <div class="inspector-section request-section">
             <div class="inspector-label">
               <h4>请求</h4>
-              <span class="code-label">REQUEST</span>
             </div>
             <pre data-testid="request">{{
-              request ? JSON.stringify(request, null, 2) : '// 点击上方预设剧本或编辑参数后调用'
+              request ? JSON.stringify(request, null, 2) : '// 暂无请求'
             }}</pre>
           </div>
           <div class="inspector-section response-section">
@@ -1403,11 +1327,11 @@ async function copyResult() {
                 :disabled="result === null"
                 @click="copyResult"
               >
-                {{ copied || '复制结果' }}
+                {{ copied || '复制' }}
               </button>
             </div>
             <pre data-testid="result">{{
-              result ? JSON.stringify(result, null, 2) : '// 工具返回结果将在这里显示'
+              result ? JSON.stringify(result, null, 2) : '// 暂无返回'
             }}</pre>
           </div>
         </div>
@@ -1416,29 +1340,24 @@ async function copyResult() {
 
     <section v-if="comparisonReport" class="panel comparison-panel" data-testid="comparison-report">
       <div class="panel-heading">
-        <div>
-          <h2>Layer 1 实测效率对照（纯前端确定性受控回放）</h2>
-          <p class="panel-description">
-            相同初始状态、目标状态与同一套有效写入器下实测；仅反映前端 WebMCP 协议调用效率，不代表真实 LLM 理解率或总 Token。
-          </p>
-        </div>
+        <h2>Layer 1 效率对照</h2>
       </div>
       <div class="comparison-body">
         <div class="comparison-grid">
           <div class="metric-card">
-            <span class="metric-label">Bridge 工具数 / 文档总工具数</span>
+            <span class="metric-label">Bridge 工具 / 文档总工具</span>
             <strong>{{ comparisonReport.bridgeToolCount }} / {{ comparisonReport.totalRegisteredToolsInDoc }}</strong>
-            <span class="metric-sub">Bridge Schema 总字节：{{ comparisonReport.bridgeSchemaBytes }} B</span>
+            <span class="metric-sub">Schema {{ comparisonReport.bridgeSchemaBytes }} B</span>
           </div>
           <div class="metric-card is-highlight">
-            <span class="metric-label">区域聚合批量模式</span>
+            <span class="metric-label">区域批量模式</span>
             <strong>{{ comparisonReport.batchCalls }} 次调用 · {{ comparisonReport.batchDurationMs }} ms</strong>
-            <span class="metric-sub">请求+返回总字节：{{ comparisonReport.batchPayloadBytes }} B</span>
+            <span class="metric-sub">载荷 {{ comparisonReport.batchPayloadBytes }} B</span>
           </div>
           <div class="metric-card">
-            <span class="metric-label">逐字段顺序模式（受控基线）</span>
+            <span class="metric-label">逐字段顺序模式</span>
             <strong>{{ comparisonReport.sequentialCalls }} 次调用 · {{ comparisonReport.sequentialDurationMs }} ms</strong>
-            <span class="metric-sub">请求+返回总字节：{{ comparisonReport.sequentialPayloadBytes }} B</span>
+            <span class="metric-sub">载荷 {{ comparisonReport.sequentialPayloadBytes }} B</span>
           </div>
         </div>
       </div>
@@ -1447,8 +1366,8 @@ async function copyResult() {
     <!-- Paginated searchable modal picker dialog -->
     <TinyDialogBox
       v-model:visible="ownerDialogVisible"
-      title="选择项目负责人（分页检索表格）"
-      width="620px"
+      title="选择项目负责人"
+      width="600px"
       :close-on-click-modal="false"
       @close="cancelOwnerDialog"
     >
@@ -1462,7 +1381,7 @@ async function copyResult() {
             aria-label="搜索负责人"
             @input="ownerPage = 1"
           />
-          <span class="subtle-label">会话：<code>{{ ownerSessionId }}</code> · 草稿已选 {{ ownerDraftIds.length }} 人</span>
+          <span class="muted-meta">已选 {{ ownerDraftIds.length }} 人</span>
         </div>
         <div
           class="owner-dialog-table-wrap"
@@ -1500,7 +1419,7 @@ async function copyResult() {
         </div>
         <div class="owner-dialog-pager">
           <button type="button" class="action-button" :disabled="ownerPage <= 1" @click="ownerPage -= 1">上一页</button>
-          <span class="subtle-label">第 {{ ownerPage }} / {{ ownerTotalPages }} 页（共 {{ filteredOwners.length }} 人）</span>
+          <span class="muted-meta">{{ ownerPage }} / {{ ownerTotalPages }}（共 {{ filteredOwners.length }} 人）</span>
           <button type="button" class="action-button" :disabled="ownerPage >= ownerTotalPages" @click="ownerPage += 1">下一页</button>
         </div>
       </div>
@@ -1523,9 +1442,5 @@ async function copyResult() {
         </span>
       </template>
     </TinyDialogBox>
-
-    <footer class="scene-footer">
-      由 TinyVue 组件与页面级 UI Agent Bridge 驱动<span>纯浏览器端确定性 WebMCP 演示，无需大模型、API Key 或后端；旧 Grid 工具不在一期统一治理保证内</span>
-    </footer>
   </section>
 </template>

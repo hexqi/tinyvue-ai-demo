@@ -29,8 +29,8 @@
 | --------------------------------- | ----------------------------------------- |
 | `src/main.js`                     | 统一注册 TinyVue MCP 配置、引入 TinyRobot 样式并挂载应用 |
 | `src/App.vue`                     | 页面壳层、顶栏场景切换、`KeepAlive` 缓存与全局 AI 对话抽屉挂载 |
-| `src/components/AppHeader.vue`    | 极简顶栏（纯文字标题、场景切换分段器、可选 Bearer Token 输入与 GitHub 链接） |
-| `src/components/AiChatDrawer.vue` | 右下角 AI 入口 Icon、右侧边 `TrChat` 对话抽屉、分层 Escape/焦点管理与人工确认卡片 |
+| `src/components/AppHeader.vue`    | 极简顶栏（纯文字标题、场景切换分段器与 GitHub 链接） |
+| `src/components/AiChatDrawer.vue` | 右下角透明 AI 入口 Icon、右侧边 `TrChat` 对话抽屉（顶部含可选 Bearer Token 输入）、分层 Escape/焦点管理与人工确认卡片 |
 | `src/ai-chat/llmClient.js`        | OpenAI 兼容模型发现、流式 SSE 尾块归一化与项目专属会话存储 |
 | `src/ai-chat/webMcpBridge.js`     | 场景工具白名单、跨会话串行队列、代次隔离与代码级人工确认门禁 |
 | `src/scenes/sceneConfig.js`       | `SCENES` 与默认场景配置（默认表单场景）   |
@@ -54,7 +54,7 @@
 - 当前 `vue-common@3.32.0` 尚未在卸载时调用工具注销回调。现有场景通过 `KeepAlive` 缓存；导航折叠和断点变化不能导致表格反复挂卸或重复注册。新增动态场景时必须考虑工具生命周期。
 - 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离、按 `opId` 入队/运行中取消（`uiAgentBridge.abortAct(opId)`）与版本绑定确认门禁；`ui_act` 支持可选 `stepDelayMs`（默认 `0`）配合红色虚线框（`[data-ai-active="true"]`）与顶部 `Send` 指令栏做对标 `ui-sdk.dev` 的逐项可视化演示。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
 - 右侧边 AI 对话助手采用 `TrChat` + `useChatRuntimeFromConversation` + `useConversation` + `toolPlugin`：
-  - 默认接口为 `https://chat.bytedev.site/api/v1/llm/models`（兼容 `{ models }` 与 `{ data }`）与 `https://chat.bytedev.site/api/v1/llm/chat/completions`（无需 API Key 即可体验；支持在顶栏输入可选用户 Bearer Token，缓存至 `localStorage` 键 `tinyvue-ai-demo:api-token:v1`，自动去重 `Bearer ` 前缀并携带至两接口的 `Authorization` 请求头，同时支持 `VITE_AI_MODELS_URL` / `VITE_AI_COMPLETIONS_URL` 覆盖）；`requestMessageFields` 保留 `reasoning_content` 以满足 DeepSeek 等思考模型多轮工具调用回传要求；SSE 归一化保护有效 `finish_reason` 不被网关尾部 `object: "chat.completion"` 空汇总块覆盖。
+  - 默认接口为 `https://chat.bytedev.site/api/v1/llm/models`（兼容 `{ models }` 与 `{ data }`）与 `https://chat.bytedev.site/api/v1/llm/chat/completions`（无需 API Key 即可体验；支持在打开的 AI 对话框顶部输入可选用户 Bearer Token，缓存至 `localStorage` 键 `tinyvue-ai-demo:api-token:v1`，自动去重 `Bearer ` 前缀并携带至两接口的 `Authorization` 请求头，同时支持 `VITE_AI_MODELS_URL` / `VITE_AI_COMPLETIONS_URL` 覆盖）；`requestMessageFields` 保留 `reasoning_content` 以满足 DeepSeek 等思考模型多轮工具调用回传要求；SSE 归一化保护有效 `finish_reason` 不被网关尾部 `object: "chat.completion"` 空汇总块覆盖。
   - 默认推荐提示问题采用纵向全宽布局（`prompts.vertical: true`）并绑定 `@prompt-click` 点击即发送；右下角悬浮入口图标采用透明背景。
   - 工具执行严格限定于当前活跃场景白名单（不修改 `document.modelContext` 已注册工具表），通过跨会话共享 FIFO 串行队列执行，并在出队、异步 `getTools()` 后及返回后多层校验场景代次、会话归属与取消态；聊天调用 `ui_act` 默认在「逐步演示」开启且未传 `stepDelayMs` 时注入 `180ms`（不改变 Bridge/手动面板默认 `0`）。
   - 高危确认门禁在代码层落实：拒绝模型自行传入顶层/步骤级 `confirmationToken`，剥离返回的 `confirmationToken` 仅存内存，由确认卡片按钮仅执行精确提取的单个待确认步骤（绝不重放前序 `appliedSteps`），支持执行中取消与归属复核；会话持久化使用项目专属键 `tinyvue-ai-demo:chat-conversations:v1`，历史恢复不重放工具或确认权限。

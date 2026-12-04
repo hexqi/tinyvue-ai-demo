@@ -1282,9 +1282,10 @@ test('top bar cleanup, Bearer token caching & header forwarding, transparent FAB
   await page.goto('./')
   await expect(page.getByRole('status').first()).toContainText('WebMCP 已就绪')
 
-  // Item 5: top-left brand icon & top-right TinyVue 文档 link are removed
+  // Item 5: top-left brand icon, top-right TinyVue 文档 link, and any page-header token input are absent
   await expect(page.locator('.brand-mark')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'TinyVue 文档' })).toHaveCount(0)
+  await expect(page.locator('.app-header input')).toHaveCount(0)
   await expect(page.locator('.brand-title')).toHaveText('TinyVue AI')
   await expect(page.getByRole('link', { name: 'GitHub' })).toBeVisible()
 
@@ -1294,19 +1295,25 @@ test('top bar cleanup, Bearer token caching & header forwarding, transparent FAB
   const fabBg = await trigger.evaluate((el) => window.getComputedStyle(el).backgroundColor)
   expect(fabBg).toBe('rgba(0, 0, 0, 0)')
 
-  // Item 1: enter Bearer token in top bar (with redundant "Bearer " prefix to verify normalization)
-  const tokenInput = page.getByTestId('header-token-input')
+  // Open drawer -> initial /models request has no Authorization header
+  await trigger.click()
+  const drawer = page.getByTestId('ai-chat-drawer')
+  await expect(drawer).toBeVisible()
+  await expect.poll(() => modelHeaders.length).toBeGreaterThanOrEqual(1)
+  expect(modelHeaders[modelHeaders.length - 1].authorization).toBeUndefined()
+
+  // Item 1: Bearer token input lives inside the top of the opened AI chat drawer
+  const tokenInput = drawer.getByTestId('ai-chat-token-input')
+  await expect(tokenInput).toBeVisible()
+  const countBeforeToken = modelHeaders.length
   await tokenInput.fill('Bearer sk-demo-token-789')
   const cachedToken = await page.evaluate(() =>
     window.localStorage.getItem('tinyvue-ai-demo:api-token:v1')
   )
   expect(cachedToken).toBe('sk-demo-token-789')
 
-  // Open drawer -> /models carries normalized Authorization: Bearer sk-demo-token-789
-  await trigger.click()
-  const drawer = page.getByTestId('ai-chat-drawer')
-  await expect(drawer).toBeVisible()
-  await expect.poll(() => modelHeaders.length).toBeGreaterThanOrEqual(1)
+  // Debounced /models refresh carries normalized Authorization: Bearer sk-demo-token-789
+  await expect.poll(() => modelHeaders.length).toBeGreaterThan(countBeforeToken)
   expect(modelHeaders[modelHeaders.length - 1].authorization).toBe('Bearer sk-demo-token-789')
 
   // Item 2: default recommended prompts are vertically stacked with no horizontal overflow
@@ -1336,20 +1343,24 @@ test('top bar cleanup, Bearer token caching & header forwarding, transparent FAB
   const sentUserMsg = completionRequests[0].body.messages.find((m) => m.role === 'user')
   expect(sentUserMsg?.content).toContain('新增一行数据库节点')
 
-  // Reload page -> Bearer token persists from localStorage cache
+  // Reload page -> open drawer -> Bearer token persists from localStorage cache and /models carries it immediately
+  const countBeforeReload = modelHeaders.length
   await page.reload()
-  await expect(page.getByTestId('header-token-input')).toHaveValue('sk-demo-token-789')
+  await expect(page.getByRole('status').first()).toContainText('WebMCP 已就绪')
+  await page.getByTestId('ai-chat-trigger').click()
+  await expect(drawer.getByTestId('ai-chat-token-input')).toHaveValue('sk-demo-token-789')
+  await expect.poll(() => modelHeaders.length).toBeGreaterThan(countBeforeReload)
+  expect(modelHeaders[modelHeaders.length - 1].authorization).toBe('Bearer sk-demo-token-789')
 
-  // Clear token -> removes cache and next request omits Authorization header
-  await page.getByTestId('header-token-clear').click()
-  await expect(page.getByTestId('header-token-input')).toHaveValue('')
+  // Clear token inside drawer -> removes cache and refreshes /models without Authorization header
+  const countBeforeClear = modelHeaders.length
+  await drawer.getByTestId('ai-chat-token-clear').click()
+  await expect(drawer.getByTestId('ai-chat-token-input')).toHaveValue('')
   expect(
     await page.evaluate(() => window.localStorage.getItem('tinyvue-ai-demo:api-token:v1'))
   ).toBeNull()
 
-  const prevModelsCount = modelHeaders.length
-  await page.getByTestId('ai-chat-trigger').click()
-  await expect.poll(() => modelHeaders.length).toBeGreaterThan(prevModelsCount)
+  await expect.poll(() => modelHeaders.length).toBeGreaterThan(countBeforeClear)
   expect(modelHeaders[modelHeaders.length - 1].authorization).toBeUndefined()
   expect(errors).toEqual([])
 })

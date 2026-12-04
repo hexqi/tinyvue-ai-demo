@@ -12,7 +12,9 @@ import {
   createOpenAiResponseProvider,
   createSafeConversationStorage,
   fetchAvailableModels,
-  normalizeBearerToken
+  loadSavedBearerToken,
+  normalizeBearerToken,
+  saveBearerToken
 } from '../ai-chat/llmClient'
 import { SCENE_CHAT_META, createWebMcpChatBridge } from '../ai-chat/webMcpBridge'
 
@@ -24,10 +26,6 @@ const props = defineProps({
   activeSceneTitle: {
     type: String,
     required: true
-  },
-  apiToken: {
-    type: String,
-    default: ''
   }
 })
 
@@ -38,6 +36,7 @@ const hasMountedChat = ref(false)
 const isMobile = ref(false)
 const sceneGeneration = ref(1)
 const visualStepDemo = ref(true)
+const apiToken = ref(loadSavedBearerToken())
 
 const models = ref([...FALLBACK_MODELS])
 const selectedModelId = ref(FALLBACK_MODELS[0].id)
@@ -72,7 +71,7 @@ const bridge = createWebMcpChatBridge({
 
 const responseProvider = createOpenAiResponseProvider({
   getFallbackModelId: () => selectedModelId.value,
-  getAuthToken: () => props.apiToken
+  getAuthToken: () => apiToken.value
 })
 
 conversation = useConversation({
@@ -209,7 +208,7 @@ async function loadModels({ force = false } = {}) {
 
   try {
     const fetched = await fetchAvailableModels({
-      authToken: props.apiToken,
+      authToken: apiToken.value,
       signal: controller.signal
     })
     if (controller.signal.aborted) return
@@ -333,6 +332,16 @@ async function handleNewConversation() {
   })
 }
 
+function handleTokenInput(event) {
+  apiToken.value = event.target.value
+  saveBearerToken(apiToken.value)
+}
+
+function clearToken() {
+  apiToken.value = ''
+  saveBearerToken('')
+}
+
 async function handlePromptClick(payload) {
   const item = payload?.item
   const text = String(item?.description || item?.label || '').trim()
@@ -428,7 +437,7 @@ watch(
 )
 
 watch(
-  () => normalizeBearerToken(props.apiToken),
+  () => normalizeBearerToken(apiToken.value),
   () => {
     if (!hasMountedChat.value) return
     clearTimeout(tokenRefreshTimer)
@@ -503,61 +512,91 @@ onBeforeUnmount(() => {
     >
       <template #layout-header="{ title, toggleLeftAside, closeLeftAside }">
         <div
-          class="ai-chat-header"
+          class="ai-chat-header-wrap"
           :data-bound="bindHeaderActions(closeLeftAside)"
         >
-          <div class="ai-chat-header-left">
-            <button
-              type="button"
-              class="ai-chat-icon-btn"
-              data-testid="ai-chat-history-btn"
-              aria-label="会话历史"
-              title="会话历史"
-              @click="toggleLeftAside"
-            >
-              <IconHistory aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="ai-chat-icon-btn"
-              data-testid="ai-chat-new-btn"
-              aria-label="新建对话"
-              title="新建对话"
-              @click="handleNewConversation"
-            >
-              <IconNewSession aria-hidden="true" />
-            </button>
-            <div class="ai-chat-title-group">
-              <strong class="ai-chat-title">{{ title || 'AI 助手' }}</strong>
-              <span class="ai-chat-scene-badge" data-testid="ai-chat-scene-badge">
-                {{ activeSceneTitle }}
-              </span>
+          <div class="ai-chat-header">
+            <div class="ai-chat-header-left">
+              <button
+                type="button"
+                class="ai-chat-icon-btn"
+                data-testid="ai-chat-history-btn"
+                aria-label="会话历史"
+                title="会话历史"
+                @click="toggleLeftAside"
+              >
+                <IconHistory aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="ai-chat-icon-btn"
+                data-testid="ai-chat-new-btn"
+                aria-label="新建对话"
+                title="新建对话"
+                @click="handleNewConversation"
+              >
+                <IconNewSession aria-hidden="true" />
+              </button>
+              <div class="ai-chat-title-group">
+                <strong class="ai-chat-title">{{ title || 'AI 助手' }}</strong>
+                <span class="ai-chat-scene-badge" data-testid="ai-chat-scene-badge">
+                  {{ activeSceneTitle }}
+                </span>
+              </div>
+            </div>
+
+            <div class="ai-chat-header-right">
+              <label
+                v-if="activeSceneId === 'form-ai-bridge'"
+                class="ai-chat-step-toggle"
+                title="AI 填写表单时逐步展示红色虚线框高亮"
+              >
+                <input
+                  v-model="visualStepDemo"
+                  type="checkbox"
+                  data-testid="ai-chat-visual-step-toggle"
+                />
+                <span>逐步演示</span>
+              </label>
+              <button
+                type="button"
+                class="ai-chat-icon-btn"
+                data-testid="ai-chat-close"
+                aria-label="关闭 AI 助手"
+                title="关闭"
+                @click="closeDrawer({ restoreFocus: true })"
+              >
+                <IconClose aria-hidden="true" />
+              </button>
             </div>
           </div>
 
-          <div class="ai-chat-header-right">
-            <label
-              v-if="activeSceneId === 'form-ai-bridge'"
-              class="ai-chat-step-toggle"
-              title="AI 填写表单时逐步展示红色虚线框高亮"
-            >
+          <div class="ai-chat-token-bar">
+            <label for="ai-chat-bearer-token" class="ai-chat-token-label">Bearer Token</label>
+            <div class="ai-chat-token-field">
               <input
-                v-model="visualStepDemo"
-                type="checkbox"
-                data-testid="ai-chat-visual-step-toggle"
+                id="ai-chat-bearer-token"
+                type="password"
+                class="ai-chat-token-input"
+                data-testid="ai-chat-token-input"
+                :value="apiToken"
+                placeholder="输入用户 Token 提升额度（可选，本地缓存）"
+                autocomplete="off"
+                spellcheck="false"
+                @input="handleTokenInput"
               />
-              <span>逐步演示</span>
-            </label>
-            <button
-              type="button"
-              class="ai-chat-icon-btn"
-              data-testid="ai-chat-close"
-              aria-label="关闭 AI 助手"
-              title="关闭"
-              @click="closeDrawer({ restoreFocus: true })"
-            >
-              <IconClose aria-hidden="true" />
-            </button>
+              <button
+                v-if="apiToken"
+                type="button"
+                class="ai-chat-token-clear"
+                data-testid="ai-chat-token-clear"
+                aria-label="清除 Bearer Token"
+                title="清除 Token"
+                @click="clearToken"
+              >
+                ×
+              </button>
+            </div>
           </div>
         </div>
       </template>

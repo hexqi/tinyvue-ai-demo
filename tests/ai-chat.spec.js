@@ -221,7 +221,7 @@ async function sendChatText(page, text) {
 
 test('drawer layout, accessibility, layered Escape, nested popovers, and focus restoration at 1440px & 390px', async ({
   page
-}) => {
+}, testInfo) => {
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
   const modelHeaders = await mockModels(page)
@@ -243,10 +243,35 @@ test('drawer layout, accessibility, layered Escape, nested popovers, and focus r
   expect(modelHeaders.length).toBeGreaterThanOrEqual(1)
   expect(modelHeaders[0].authorization).toBeUndefined()
 
-  // Zero horizontal overflow on desktop with drawer open
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-    true
-  )
+  // Desktop independent side-by-side layout: full viewport height (including top nav), non-overlapping, zero outer scrollbar
+  const viewportOverflow = await page.evaluate(() => {
+    window.scrollTo(0, 200)
+    const appEl = document.getElementById('app')
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      appScrollHeight: appEl ? appEl.scrollHeight : 0,
+      innerHeight: window.innerHeight,
+      windowScrollY: window.scrollY,
+      docOverflowY: window.getComputedStyle(document.documentElement).overflowY,
+      bodyOverflowY: window.getComputedStyle(document.body).overflowY,
+      hasOpenClass: Boolean(document.querySelector('.app-layout.is-chat-open'))
+    }
+  })
+  expect(viewportOverflow.hasOpenClass).toBe(true)
+  expect(['hidden', 'clip']).toContain(viewportOverflow.docOverflowY)
+  expect(['hidden', 'clip']).toContain(viewportOverflow.bodyOverflowY)
+  expect(viewportOverflow.windowScrollY).toBe(0)
+  expect(viewportOverflow.scrollWidth).toBeLessThanOrEqual(viewportOverflow.innerWidth + 1)
+  expect(viewportOverflow.appScrollHeight).toBeLessThanOrEqual(viewportOverflow.innerHeight + 1)
+  const shellBox = await page.locator('.app-shell').boundingBox()
+  const headerBox = await page.locator('.app-header').boundingBox()
+  const drawerBox = await drawer.boundingBox()
+  expect(shellBox.x + shellBox.width).toBeLessThanOrEqual(drawerBox.x + 1)
+  expect(headerBox.x + headerBox.width).toBeLessThanOrEqual(drawerBox.x + 1)
+  expect(drawerBox.y).toBeLessThanOrEqual(1)
+  expect(Math.abs(drawerBox.height - 960)).toBeLessThanOrEqual(2)
+  await page.screenshot({ path: testInfo.outputPath('ai-chat-split-1440.png') })
 
   // Desktop non-modal: left form canvas remains interactive while drawer is open
   const projectInput = page.locator('input[placeholder*="华东金融风控平台"]')

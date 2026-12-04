@@ -28,6 +28,7 @@ body {
 }
 
 /* 仅对站点壳层与控件启用 box-sizing，避免污染 @opentiny/vue-grid 内部元素 */
+.app-layout,
 .app-shell,
 .app-header,
 .header-inner,
@@ -109,11 +110,44 @@ body {
   cursor: not-allowed;
 }
 
-/* ===== App Shell & Top Header ===== */
+/* ===== App Layout, Shell & Top Header ===== */
+html:has(.app-layout.is-chat-open),
+body:has(.app-layout.is-chat-open) {
+  height: 100%;
+  overflow: hidden;
+  overflow: clip;
+}
+
+.app-layout {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+.app-layout.is-chat-open {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  overflow: clip;
+}
+
 .app-shell {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+.app-layout.is-chat-open > .app-shell {
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .app-header {
@@ -992,6 +1026,17 @@ body {
 }
 
 /* ===== Responsive ===== */
+@media (max-width: 1480px) {
+  .app-layout.is-chat-open .scene-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .app-layout.is-chat-open .mcp-panel {
+    position: static;
+  }
+}
+
 @media (max-width: 1040px) {
   .scene-split {
     grid-template-columns: minmax(0, 1fr);
@@ -1133,24 +1178,22 @@ body {
 
 .ai-chat-backdrop {
   position: fixed;
-  inset: 56px 0 0 0;
+  inset: 0;
   z-index: 39;
   background: rgba(17, 24, 39, 0.36);
 }
 
 .ai-chat-drawer {
-  position: fixed;
-  top: 56px;
-  right: 0;
-  bottom: 0;
-  z-index: 40;
-  width: min(460px, 100vw);
-  max-width: 100vw;
-  height: calc(100vh - 56px);
-  height: calc(100dvh - 56px);
+  position: relative;
+  flex: 0 0 440px;
+  width: 440px;
+  max-width: 45vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 30;
   background: var(--surface);
   border-left: 1px solid var(--line);
-  box-shadow: -8px 0 28px rgba(17, 24, 39, 0.08);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1159,6 +1202,32 @@ body {
   --tr-chat-ui-footer-padding: 0 14px 14px;
   --tr-chat-ui-main-padding: 10px 14px;
   --tr-prompt-width: 100%;
+}
+
+.ai-chat-drawer .tr-welcome {
+  --title-font-size: 20px;
+  --title-line-height: 28px;
+  --description-font-size: 13px;
+  --description-line-height: 20px;
+  padding: 12px 4px 8px;
+}
+
+.ai-chat-drawer .tr-welcome__title-wrapper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ai-chat-drawer .tr-welcome__icon {
+  margin-right: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: 28px;
+}
+
+.ai-chat-drawer .tr-welcome__description {
+  margin-top: 8px;
 }
 
 .ai-chat-drawer .tr-prompts {
@@ -1177,7 +1246,14 @@ body {
 }
 
 .ai-chat-drawer.is-mobile {
+  position: fixed;
+  inset: 0;
+  flex: none;
+  z-index: 40;
   width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   border-left: 0;
   box-shadow: none;
 }

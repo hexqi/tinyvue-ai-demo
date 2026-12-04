@@ -58,7 +58,7 @@
   - 默认推荐提示问题采用纵向全宽布局（`prompts.vertical: true`）并绑定 `@prompt-click` 点击即发送；右下角悬浮入口图标采用透明背景。
   - 工具执行严格限定于当前活跃场景白名单（不修改 `document.modelContext` 已注册工具表），通过跨会话共享 FIFO 串行队列执行，并在出队、异步 `getTools()` 后及返回后多层校验场景代次、会话归属与取消态；聊天调用 `ui_act` 默认在「逐步演示」开启且未传 `stepDelayMs` 时注入 `180ms`（不改变 Bridge/手动面板默认 `0`）。
   - 高危确认门禁在代码层落实：拒绝模型自行传入顶层/步骤级 `confirmationToken`，剥离返回的 `confirmationToken` 仅存内存，由确认卡片按钮仅执行精确提取的单个待确认步骤（绝不重放前序 `appliedSteps`），支持执行中取消与归属复核；会话持久化使用项目专属键 `tinyvue-ai-demo:chat-conversations:v1`，历史恢复不重放工具或确认权限。
-  - 桌面端（`> 640px`）抽屉为非模态侧栏（`role="complementary"`，不阻挡左侧画布与顶栏），移动端（`<= 640px`）为模态对话框（`role="dialog"` + 焦点循环，高优先级 `TinyDialogBox` 可见时自动暂停）；`Escape` 按 `TinyDialogBox` → 内层模型下拉 → 历史抽屉 → AI 抽屉分层关闭。
+  - 桌面端（`> 640px`）AI 对话框作为独立全高右侧分栏（`role="complementary"`，与左侧 `.app-shell` 并排占据完整 `100dvh` 含顶栏高度，消除悬浮遮挡与页面/浮窗双层滚动条；打开时 `<= 1480px` 自动将左侧 `.scene-split` 切为单列以保持表单/表格宽敞），移动端（`<= 640px`）为全屏模态对话框（`role="dialog"` + 焦点循环，高优先级 `TinyDialogBox` 可见时自动暂停）；`Escape` 按 `TinyDialogBox` → 内层模型下拉 → 历史抽屉 → AI 对话框分层关闭。
 - 保留错误反馈与后续调用恢复能力。修改交互时同步维护 `role="status"`、`role="alert"`、`#arguments`、`data-testid="request"`/`result` 及相关测试。
 
 ## 运行与验证

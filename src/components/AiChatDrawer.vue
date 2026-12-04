@@ -1,5 +1,5 @@
 <script setup>
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   TrChat,
   errorStatePlugin,
@@ -29,7 +29,33 @@ const props = defineProps({
   }
 })
 
+const emit = defineEmits(['open-change'])
+
 const iconAiRaw = markRaw(IconAi)
+// Avoid rendering a second IconAi inside the hidden leftAside rail, because
+// @opentiny/tiny-robot-svgs IconAi embeds static clipPath/gradient IDs that break
+// visible IconAi instances in Chromium when an earlier DOM copy is display:none.
+const brandLogoIcon = markRaw({
+  name: 'AiChatBrandLogo',
+  render() {
+    return h(
+      'svg',
+      {
+        width: '1em',
+        height: '1em',
+        viewBox: '0 0 30 30',
+        fill: 'none',
+        'aria-hidden': 'true'
+      },
+      [
+        h('rect', { x: '2', y: '4', width: '26', height: '19', rx: '9.5', fill: '#1476FF' }),
+        h('path', { d: 'M9.8 26.2L9.8 20L4.2 20L8.6 26.4C9 27 9.8 26.8 9.8 26.2Z', fill: '#1476FF' }),
+        h('circle', { cx: '11.5', cy: '13.5', r: '1.8', fill: '#FFFFFF' }),
+        h('circle', { cx: '18.5', cy: '13.5', r: '1.8', fill: '#FFFFFF' })
+      ]
+    )
+  }
+})
 
 const isOpen = ref(false)
 const hasMountedChat = ref(false)
@@ -178,6 +204,10 @@ const ui = computed(() => ({
       width: 240
     }
   },
+  brand: {
+    name: 'TinyVue AI',
+    logo: brandLogoIcon
+  },
   model: {
     appendTo: '#ai-chat-popover-host'
   },
@@ -275,12 +305,13 @@ function dismissNestedPopovers({ includeLeftAside = true } = {}) {
 
 function updateBodyScrollLock() {
   if (typeof document === 'undefined') return
-  document.body.style.overflow = isOpen.value && isMobile.value ? 'hidden' : ''
+  document.body.style.overflow = isOpen.value ? 'clip' : ''
 }
 
 function openDrawer() {
   hasMountedChat.value = true
   isOpen.value = true
+  emit('open-change', true)
   updateBodyScrollLock()
   if (!modelsLoaded.value && !modelsLoading.value) {
     void loadModels()
@@ -296,6 +327,7 @@ function closeDrawer({ restoreFocus = true } = {}) {
   if (!isOpen.value) return
   dismissNestedPopovers()
   isOpen.value = false
+  emit('open-change', false)
   updateBodyScrollLock()
   if (restoreFocus) {
     nextTick(() => {
@@ -467,7 +499,7 @@ onBeforeUnmount(() => {
 
 <template>
   <button
-    v-show="!isOpen"
+    v-if="!isOpen"
     ref="triggerRef"
     type="button"
     class="ai-chat-fab"

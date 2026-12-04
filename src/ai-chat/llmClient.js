@@ -8,7 +8,38 @@ export const DEFAULT_COMPLETIONS_URL =
   import.meta.env.VITE_AI_COMPLETIONS_URL || 'https://chat.bytedev.site/api/v1/llm/chat/completions'
 
 export const CHAT_STORAGE_KEY = 'tinyvue-ai-demo:chat-conversations:v1'
+export const API_TOKEN_STORAGE_KEY = 'tinyvue-ai-demo:api-token:v1'
 export const TURN_MODEL_FIELD = '__tinyvue_turn_model_id'
+
+/**
+ * Trims and strips any redundant leading "Bearer " prefix so Authorization headers stay well-formed.
+ */
+export function normalizeBearerToken(raw) {
+  if (typeof raw !== 'string') return ''
+  return raw.trim().replace(/^Bearer\s+/i, '').trim()
+}
+
+export function loadSavedBearerToken(storageKey = API_TOKEN_STORAGE_KEY) {
+  try {
+    return normalizeBearerToken(window.localStorage.getItem(storageKey) || '')
+  } catch {
+    return ''
+  }
+}
+
+export function saveBearerToken(token, storageKey = API_TOKEN_STORAGE_KEY) {
+  const normalized = normalizeBearerToken(token)
+  try {
+    if (normalized) {
+      window.localStorage.setItem(storageKey, normalized)
+    } else {
+      window.localStorage.removeItem(storageKey)
+    }
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+  return normalized
+}
 
 const iconAiRaw = markRaw(IconAi)
 const iconThinkRaw = markRaw(IconThink)
@@ -110,10 +141,20 @@ export function normalizeModelsPayload(payload) {
   return normalized
 }
 
-export async function fetchAvailableModels({ modelsUrl = DEFAULT_MODELS_URL, signal } = {}) {
+export async function fetchAvailableModels({
+  modelsUrl = DEFAULT_MODELS_URL,
+  authToken = '',
+  signal
+} = {}) {
+  const headers = { Accept: 'application/json' }
+  const normalizedToken = normalizeBearerToken(authToken)
+  if (normalizedToken) {
+    headers.Authorization = `Bearer ${normalizedToken}`
+  }
+
   const response = await fetch(modelsUrl, {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers,
     signal
   })
   if (!response.ok) {
@@ -170,12 +211,13 @@ export async function* normalizeGatewayStream(source) {
 }
 
 /**
- * Creates a TinyRobot `responseProvider` targeting an OpenAI-compatible completions endpoint
- * without requiring an API key.
+ * Creates a TinyRobot `responseProvider` targeting an OpenAI-compatible completions endpoint.
+ * Attaches `Authorization: Bearer <token>` only when a user token is provided.
  */
 export function createOpenAiResponseProvider({
   completionsUrl = DEFAULT_COMPLETIONS_URL,
-  getFallbackModelId
+  getFallbackModelId,
+  getAuthToken
 }) {
   return async (requestBody, abortSignal) => {
     const cleanBody = { ...requestBody }
@@ -189,11 +231,17 @@ export function createOpenAiResponseProvider({
       throw new Error('未选择可用模型，请先选择一个模型。')
     }
 
+    const headers = {
+      'Content-Type': 'application/json'
+    }
+    const normalizedToken = normalizeBearerToken(getAuthToken?.() || '')
+    if (normalizedToken) {
+      headers.Authorization = `Bearer ${normalizedToken}`
+    }
+
     const response = await fetch(completionsUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers,
       body: JSON.stringify({
         ...cleanBody,
         model: lockedModel,

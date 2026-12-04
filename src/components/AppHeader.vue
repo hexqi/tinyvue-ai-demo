@@ -7,29 +7,28 @@ defineProps({
   activeSceneId: {
     type: String,
     required: true
+  },
+  apiToken: {
+    type: String,
+    default: ''
   }
 })
 
-const emit = defineEmits(['select-scene'])
+const emit = defineEmits(['select-scene', 'update:apiToken'])
+
+function handleTokenInput(event) {
+  emit('update:apiToken', event.target.value)
+}
+
+function clearToken() {
+  emit('update:apiToken', '')
+}
 </script>
 
 <template>
   <header class="app-header">
     <div class="header-inner">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
-            <rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.95" />
-            <rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity="0.45" />
-            <rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity="0.45" />
-            <path
-              d="M17 13.5v7M13.5 17h7"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-        </span>
         <span class="brand-title">TinyVue AI</span>
       </div>
 
@@ -48,19 +47,38 @@ const emit = defineEmits(['select-scene'])
       </nav>
 
       <div class="header-right">
+        <div class="header-token-box">
+          <label for="header-bearer-token" class="sr-only">Bearer Token</label>
+          <input
+            id="header-bearer-token"
+            type="password"
+            class="header-token-input"
+            data-testid="header-token-input"
+            :value="apiToken"
+            placeholder="Bearer Token（可选）"
+            autocomplete="off"
+            spellcheck="false"
+            title="输入用户 Bearer Token，自动缓存并携带至 AI 接口 Authorization 请求头"
+            @input="handleTokenInput"
+          />
+          <button
+            v-if="apiToken"
+            type="button"
+            class="header-token-clear"
+            data-testid="header-token-clear"
+            aria-label="清除 Bearer Token"
+            title="清除 Token"
+            @click="clearToken"
+          >
+            ×
+          </button>
+        </div>
         <a
           class="header-link"
           href="https://github.com/hexqi/tinyvue-ai-demo"
           target="_blank"
           rel="noopener noreferrer"
           >GitHub</a
-        >
-        <a
-          class="header-link desktop-only"
-          href="https://opentiny.design/tiny-vue"
-          target="_blank"
-          rel="noopener noreferrer"
-          >TinyVue 文档</a
         >
       </div>
     </div>

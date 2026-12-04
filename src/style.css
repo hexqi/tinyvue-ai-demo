@@ -140,19 +140,7 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
   flex-shrink: 0;
-}
-
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  background: var(--accent);
-  border-radius: 7px;
 }
 
 .brand-title {
@@ -198,8 +186,69 @@ body {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
   flex-shrink: 0;
+}
+
+.header-token-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.header-token-input {
+  box-sizing: border-box;
+  width: 196px;
+  height: 30px;
+  padding: 0 24px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.header-token-input::placeholder {
+  font-family: inherit;
+  color: var(--subtle);
+}
+
+.header-token-input:focus {
+  outline: none;
+  border-color: #9ca3af;
+  background: #ffffff;
+}
+
+.header-token-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.header-token-clear {
+  position: absolute;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.header-token-clear:hover {
+  background: #e5e7eb;
+  color: var(--ink);
 }
 
 .header-link {
@@ -1021,17 +1070,41 @@ body {
   }
 
   .header-inner {
-    padding: 0 14px;
-    gap: 10px;
+    padding: 0 12px;
+    gap: 8px;
   }
 
+  .brand,
   .brand-title {
     display: none;
   }
 
   .header-tab {
-    padding: 5px 10px;
-    font-size: 12.5px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .header-right {
+    gap: 6px;
+    flex: 1;
+    justify-content: flex-end;
+  }
+
+  .header-token-box {
+    flex: 1 1 80px;
+    max-width: 140px;
+  }
+
+  .header-token-input {
+    width: 100%;
+    height: 28px;
+    padding: 0 22px 0 8px;
+    font-size: 11.5px;
+  }
+
+  .header-link {
+    font-size: 12px;
+    padding: 4px 2px;
   }
 
   .main-content {
@@ -1109,27 +1182,23 @@ body {
   width: 52px;
   height: 52px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 0;
   border-radius: 50%;
-  background: var(--accent);
-  color: #ffffff;
+  background: transparent;
+  color: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow:
-    0 8px 24px rgba(17, 24, 39, 0.18),
-    0 2px 6px rgba(17, 24, 39, 0.1);
-  transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  box-shadow: none;
+  transition: transform 0.16s ease, filter 0.16s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .ai-chat-fab:hover {
-  background: var(--accent-hover);
-  transform: translateY(-2px);
-  box-shadow:
-    0 12px 28px rgba(17, 24, 39, 0.24),
-    0 3px 8px rgba(17, 24, 39, 0.12);
+  background: transparent;
+  transform: translateY(-2px) scale(1.05);
+  filter: drop-shadow(0 6px 14px rgba(20, 118, 255, 0.28));
 }
 
 .ai-chat-fab:focus-visible,
@@ -1140,9 +1209,10 @@ body {
 }
 
 .ai-chat-fab-icon {
-  width: 26px;
-  height: 26px;
-  font-size: 26px;
+  width: 42px;
+  height: 42px;
+  font-size: 42px;
+  filter: drop-shadow(0 4px 10px rgba(20, 118, 255, 0.2));
 }
 
 .ai-chat-backdrop {
@@ -1172,6 +1242,22 @@ body {
   --tr-chat-ui-header-padding: 0;
   --tr-chat-ui-footer-padding: 0 14px 14px;
   --tr-chat-ui-main-padding: 10px 14px;
+  --tr-prompt-width: 100%;
+}
+
+.ai-chat-drawer .tr-prompts {
+  width: 100%;
+}
+
+.ai-chat-drawer .tr-prompts__list-container.vertical {
+  align-items: stretch;
+  overflow-x: visible;
+}
+
+.ai-chat-drawer .tr-prompts__list-container.vertical > * {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .ai-chat-drawer.is-mobile {

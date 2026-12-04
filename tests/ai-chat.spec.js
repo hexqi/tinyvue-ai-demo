@@ -1256,3 +1256,100 @@ test('regression F001-queued & F004: queued chat ui_act and queued/in-flight con
   await expect(page.getByTestId('ai-chat-confirm-notice')).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('top bar cleanup, Bearer token caching & header forwarding, transparent FAB, vertical prompts, and prompt click send', async ({
+  page
+}) => {
+  const errors = []
+  page.on('pageerror', (err) => errors.push(err.message))
+
+  const modelHeaders = await mockModels(page)
+  const completionRequests = []
+  await page.route(COMPLETIONS_URL, async (route) => {
+    completionRequests.push({
+      headers: route.request().headers(),
+      body: route.request().postDataJSON()
+    })
+    const body = route.request().postDataJSON()
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream; charset=utf-8',
+      body: chunkText('prompt-click-reply', body.model, '已收到推荐问题并完成响应。')
+    })
+  })
+
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto('./')
+  await expect(page.getByRole('status').first()).toContainText('WebMCP 已就绪')
+
+  // Item 5: top-left brand icon & top-right TinyVue 文档 link are removed
+  await expect(page.locator('.brand-mark')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'TinyVue 文档' })).toHaveCount(0)
+  await expect(page.locator('.brand-title')).toHaveText('TinyVue AI')
+  await expect(page.getByRole('link', { name: 'GitHub' })).toBeVisible()
+
+  // Item 4: floating entry button has transparent background
+  const trigger = page.getByTestId('ai-chat-trigger')
+  await expect(trigger).toBeVisible()
+  const fabBg = await trigger.evaluate((el) => window.getComputedStyle(el).backgroundColor)
+  expect(fabBg).toBe('rgba(0, 0, 0, 0)')
+
+  // Item 1: enter Bearer token in top bar (with redundant "Bearer " prefix to verify normalization)
+  const tokenInput = page.getByTestId('header-token-input')
+  await tokenInput.fill('Bearer sk-demo-token-789')
+  const cachedToken = await page.evaluate(() =>
+    window.localStorage.getItem('tinyvue-ai-demo:api-token:v1')
+  )
+  expect(cachedToken).toBe('sk-demo-token-789')
+
+  // Open drawer -> /models carries normalized Authorization: Bearer sk-demo-token-789
+  await trigger.click()
+  const drawer = page.getByTestId('ai-chat-drawer')
+  await expect(drawer).toBeVisible()
+  await expect.poll(() => modelHeaders.length).toBeGreaterThanOrEqual(1)
+  expect(modelHeaders[modelHeaders.length - 1].authorization).toBe('Bearer sk-demo-token-789')
+
+  // Item 2: default recommended prompts are vertically stacked with no horizontal overflow
+  const promptContainer = drawer.locator('.tr-prompts__list-container').first()
+  await expect(promptContainer).toHaveClass(/vertical/)
+  const promptMetrics = await promptContainer.evaluate((el) => {
+    const items = [...el.children].map((child) => {
+      const r = child.getBoundingClientRect()
+      return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width) }
+    })
+    return {
+      hasHorizontalOverflow: el.scrollWidth > el.clientWidth + 1,
+      items
+    }
+  })
+  expect(promptMetrics.hasHorizontalOverflow).toBe(false)
+  expect(promptMetrics.items.length).toBe(3)
+  expect(promptMetrics.items[1].y).toBeGreaterThan(promptMetrics.items[0].y)
+  expect(promptMetrics.items[2].y).toBeGreaterThan(promptMetrics.items[1].y)
+  expect(Math.abs(promptMetrics.items[1].x - promptMetrics.items[0].x)).toBeLessThanOrEqual(2)
+
+  // Item 3: clicking a recommended prompt item sends it immediately with Authorization header
+  await drawer.getByText('新增数据库资源行').click()
+  await expect(drawer).toContainText('已收到推荐问题并完成响应。')
+  expect(completionRequests).toHaveLength(1)
+  expect(completionRequests[0].headers.authorization).toBe('Bearer sk-demo-token-789')
+  const sentUserMsg = completionRequests[0].body.messages.find((m) => m.role === 'user')
+  expect(sentUserMsg?.content).toContain('新增一行数据库节点')
+
+  // Reload page -> Bearer token persists from localStorage cache
+  await page.reload()
+  await expect(page.getByTestId('header-token-input')).toHaveValue('sk-demo-token-789')
+
+  // Clear token -> removes cache and next request omits Authorization header
+  await page.getByTestId('header-token-clear').click()
+  await expect(page.getByTestId('header-token-input')).toHaveValue('')
+  expect(
+    await page.evaluate(() => window.localStorage.getItem('tinyvue-ai-demo:api-token:v1'))
+  ).toBeNull()
+
+  const prevModelsCount = modelHeaders.length
+  await page.getByTestId('ai-chat-trigger').click()
+  await expect.poll(() => modelHeaders.length).toBeGreaterThan(prevModelsCount)
+  expect(modelHeaders[modelHeaders.length - 1].authorization).toBeUndefined()
+  expect(errors).toEqual([])
+})

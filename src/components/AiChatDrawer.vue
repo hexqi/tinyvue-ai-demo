@@ -11,7 +11,8 @@ import {
   FALLBACK_MODELS,
   createOpenAiResponseProvider,
   createSafeConversationStorage,
-  fetchAvailableModels
+  fetchAvailableModels,
+  normalizeBearerToken
 } from '../ai-chat/llmClient'
 import { SCENE_CHAT_META, createWebMcpChatBridge } from '../ai-chat/webMcpBridge'
 
@@ -23,6 +24,10 @@ const props = defineProps({
   activeSceneTitle: {
     type: String,
     required: true
+  },
+  apiToken: {
+    type: String,
+    default: ''
   }
 })
 
@@ -49,6 +54,7 @@ const popoverHostRef = ref(null)
 let closeLeftAsideHandler = null
 let modelsAbortController = null
 let mobileMediaQuery = null
+let tokenRefreshTimer = null
 
 const activeSceneIdRef = computed(() => props.activeSceneId)
 const sceneMeta = computed(
@@ -65,7 +71,8 @@ const bridge = createWebMcpChatBridge({
 })
 
 const responseProvider = createOpenAiResponseProvider({
-  getFallbackModelId: () => selectedModelId.value
+  getFallbackModelId: () => selectedModelId.value,
+  getAuthToken: () => props.apiToken
 })
 
 conversation = useConversation({
@@ -181,6 +188,7 @@ const ui = computed(() => ({
     icon: iconAiRaw
   },
   prompts: {
+    vertical: true,
     items: sceneMeta.value.prompts
   },
   labels: {
@@ -200,7 +208,10 @@ async function loadModels({ force = false } = {}) {
   modelsError.value = ''
 
   try {
-    const fetched = await fetchAvailableModels({ signal: controller.signal })
+    const fetched = await fetchAvailableModels({
+      authToken: props.apiToken,
+      signal: controller.signal
+    })
     if (controller.signal.aborted) return
     models.value = fetched
     modelsLoaded.value = true
@@ -322,6 +333,17 @@ async function handleNewConversation() {
   })
 }
 
+async function handlePromptClick(payload) {
+  const item = payload?.item
+  const text = String(item?.description || item?.label || '').trim()
+  if (!text) return
+  if (chatRef.value?.send) {
+    await chatRef.value.send({ text })
+    return
+  }
+  await runtime.actions.send({ text })
+}
+
 function getFocusableElements(container) {
   if (!container) return []
   const selector = [
@@ -405,6 +427,17 @@ watch(
   }
 )
 
+watch(
+  () => normalizeBearerToken(props.apiToken),
+  () => {
+    if (!hasMountedChat.value) return
+    clearTimeout(tokenRefreshTimer)
+    tokenRefreshTimer = setTimeout(() => {
+      void loadModels({ force: true })
+    }, 350)
+  }
+)
+
 onMounted(() => {
   mobileMediaQuery = window.matchMedia('(max-width: 640px)')
   isMobile.value = mobileMediaQuery.matches
@@ -413,6 +446,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(tokenRefreshTimer)
   modelsAbortController?.abort()
   mobileMediaQuery?.removeEventListener('change', syncMobileState)
   window.removeEventListener('keydown', onWindowKeydownCapture, true)
@@ -463,6 +497,7 @@ onBeforeUnmount(() => {
       class="ai-chat-tr-chat"
       :runtime="runtime"
       :ui="ui"
+      @prompt-click="handlePromptClick"
       @left-aside-open-change="handleLeftAsideOpenChange"
       @runtime-action-error="handleRuntimeActionError"
     >

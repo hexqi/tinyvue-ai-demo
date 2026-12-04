@@ -39,6 +39,80 @@ function makeTextResponse(payload, isError = false) {
   }
 }
 
+function serializeOption(o) {
+  return {
+    value: o.value,
+    label: o.label,
+    ...(o.disabled ? { disabled: true } : {}),
+    ...(o.disabled && o.disabledReason ? { disabledReason: o.disabledReason } : {})
+  }
+}
+
+function serializeFieldEntry(field, includeOptionsLimit = 12) {
+  const value = field.getValue()
+  const errorMsg = field.getError?.() || ''
+  const writable = Boolean(field.isWritable())
+  const hint = field.getHint?.() || field.aiHint || ''
+  const disabledReason = !writable ? field.getDisabledReason?.() || '' : ''
+  const dependsOn = field.getDependsOn?.() || []
+  const affects = field.getAffects?.() || []
+
+  const entry = {
+    ref: field.ref,
+    type: field.type,
+    label: field.label,
+    value: cloneSafe(value),
+    writable,
+    required: Boolean(field.isRequired?.()),
+    ...(disabledReason ? { disabledReason } : {}),
+    ...(errorMsg ? { error: errorMsg } : {}),
+    ...(hint ? { hint } : {}),
+    ...(dependsOn.length ? { dependsOn: [...dependsOn] } : {}),
+    ...(affects.length ? { affects: [...affects] } : {})
+  }
+
+  if (field.choiceSource) {
+    const meta = field.choiceSource.getMeta()
+    entry.searchable = true
+    entry.optionCount = meta.total
+    entry.optionsVersion = meta.optionsVersion
+    entry.context = meta.context
+    entry.queries = ['options']
+  } else if (field.getOptions) {
+    const opts = field.getOptions() || []
+    if (opts.length <= includeOptionsLimit) {
+      entry.options = opts.map(serializeOption)
+    } else {
+      entry.optionCount = opts.length
+      entry.searchable = true
+      entry.queries = ['options']
+    }
+  }
+
+  return entry
+}
+
+function computeFieldConstraintSignature(field) {
+  const writable = Boolean(field.isWritable())
+  const sig = {
+    writable,
+    required: Boolean(field.isRequired?.()),
+    disabledReason: !writable ? field.getDisabledReason?.() || '' : ''
+  }
+  if (field.choiceSource) {
+    const meta = field.choiceSource.getMeta()
+    sig.choiceMeta = {
+      context: meta.context,
+      optionsVersion: meta.optionsVersion,
+      total: meta.total
+    }
+  } else if (field.getOptions) {
+    const opts = field.getOptions() || []
+    sig.options = opts.map(serializeOption)
+  }
+  return stableStringify(sig)
+}
+
 function hashArgs(args) {
   const str = stableStringify(args)
   let h = 2166136261
@@ -168,7 +242,7 @@ class UiAgentBridge {
         name: BRIDGE_TOOL_NAMES.snapshot,
         title: BRIDGE_TOOL_NAMES.snapshot,
         description:
-          '读取当前活跃页面或指定业务区域的紧凑语义快照（字段、可写性、当前值、小枚举选项、集合明细、弹窗状态、版本号与校验错误）。',
+          '读取当前活跃页面或指定业务区域的紧凑语义快照（字段、可写性与禁用原因、依赖关系 dependsOn/affects、当前值、小枚举选项及不可选原因、集合明细、弹窗状态、版本号与校验错误）。',
         inputSchema: {
           type: 'object',
           additionalProperties: false,
@@ -198,7 +272,7 @@ class UiAgentBridge {
         name: BRIDGE_TOOL_NAMES.act,
         title: BRIDGE_TOOL_NAMES.act,
         description:
-          '按序执行批量字段补丁、动态集合行操作、弹窗选择与表单校验/提交动作。默认失败即停（stop_on_error），内置异步稳定态等待、代次隔离与字段级明细返回。',
+          '按序执行批量字段补丁、动态集合行操作、弹窗选择与表单校验/提交动作。默认失败即停（stop_on_error），内置异步稳定态等待、代次隔离与字段级明细返回；返回内容含动态新增字段结构（appearedFieldSchemas）、约束变化（changedFields）及联动清空记录（cascadeChanges）。',
         inputSchema: {
           type: 'object',
           additionalProperties: false,
@@ -412,39 +486,7 @@ class UiAgentBridge {
       if (errorMsg) invalidCount += 1
       if (onlyInvalid && !errorMsg) continue
 
-      const entry = {
-        ref: field.ref,
-        type: field.type,
-        label: field.label,
-        value: cloneSafe(value),
-        writable: field.isWritable(),
-        required: Boolean(field.isRequired?.()),
-        ...(errorMsg ? { error: errorMsg } : {}),
-        ...(field.aiHint ? { hint: field.aiHint } : {})
-      }
-
-      if (field.choiceSource) {
-        const meta = field.choiceSource.getMeta()
-        entry.searchable = true
-        entry.optionCount = meta.total
-        entry.optionsVersion = meta.optionsVersion
-        entry.context = meta.context
-        entry.queries = ['options']
-      } else if (field.getOptions) {
-        const opts = field.getOptions() || []
-        if (opts.length <= includeOptionsLimit) {
-          entry.options = opts.map((o) => ({
-            value: o.value,
-            label: o.label,
-            ...(o.disabled ? { disabled: true } : {})
-          }))
-        } else {
-          entry.optionCount = opts.length
-          entry.searchable = true
-          entry.queries = ['options']
-        }
-      }
-      fields.push(entry)
+      fields.push(serializeFieldEntry(field, includeOptionsLimit))
     }
 
     const collections = {}
@@ -588,7 +630,7 @@ class UiAgentBridge {
             )
           : all
         const start = (page - 1) * pageSize
-        const items = filtered.slice(start, start + pageSize)
+        const items = filtered.slice(start, start + pageSize).map(serializeOption)
         return makeTextResponse({
           status: 'ok',
           scope: scope.id,
@@ -666,15 +708,24 @@ class UiAgentBridge {
           declarativeRules.push(cloneSafe(rest))
         }
       }
+      const writable = Boolean(field.isWritable())
+      const disabledReason = !writable ? field.getDisabledReason?.() || '' : ''
+      const dependsOn = field.getDependsOn?.() || []
+      const affects = field.getAffects?.() || []
+      const rawOptions = !field.choiceSource && field.getOptions ? field.getOptions() || [] : null
       return makeTextResponse({
         status: 'ok',
         scope: scope.id,
         ref: field.ref,
         label: field.label,
         type: field.type,
-        writable: field.isWritable(),
+        writable,
+        ...(disabledReason ? { disabledReason } : {}),
         required: Boolean(field.isRequired?.()),
-        hint: field.aiHint || '',
+        hint: field.getHint?.() || field.aiHint || '',
+        ...(dependsOn.length ? { dependsOn: [...dependsOn] } : {}),
+        ...(affects.length ? { affects: [...affects] } : {}),
+        ...(rawOptions && rawOptions.length <= 50 ? { options: rawOptions.map(serializeOption) } : {}),
         declarativeRules,
         hasOpaqueValidator
       })
@@ -828,6 +879,12 @@ class UiAgentBridge {
       )
     }
     const initialVisibleRefs = new Set(scope.fields.keys())
+    const initialFieldSignatures = new Map()
+    for (const field of scope.fields.values()) {
+      initialFieldSignatures.set(field.ref, computeFieldConstraintSignature(field))
+    }
+    const cascadeLog = scope.beginCascadeCapture?.() || []
+    let flushedCascadeCursor = 0
     const userSeqAtStart = scope.userMutationSeq.value
     const appliedSteps = []
     const skippedSteps = []
@@ -835,10 +892,23 @@ class UiAgentBridge {
     const touchedRefs = []
     let undoFlushed = false
 
-    // F009 & F010: Unified idempotent flush in finally so EVERY exit path preserves undo entries
+    const syncCascadeUndoEntries = () => {
+      while (flushedCascadeCursor < cascadeLog.length) {
+        const c = cascadeLog[flushedCascadeCursor]
+        flushedCascadeCursor += 1
+        batchUndoEntries.push({
+          ref: c.ref,
+          beforeValue: cloneSafe(c.from),
+          afterValue: cloneSafe(c.to)
+        })
+      }
+    }
+
+    // F009 & F010: Unified idempotent flush in finally so EVERY exit path preserves direct & cascade undo entries
     const flushUndoBatch = () => {
       if (undoFlushed) return
       undoFlushed = true
+      syncCascadeUndoEntries()
       if (batchUndoEntries.length > 0) {
         scope.pushUndoBatch(opId, batchUndoEntries)
       }
@@ -848,8 +918,42 @@ class UiAgentBridge {
       const currentRefs = new Set(scope.fields.keys())
       const appearedFields = [...currentRefs].filter((r) => !initialVisibleRefs.has(r))
       const disappearedFields = [...initialVisibleRefs].filter((r) => !currentRefs.has(r))
-      return { appearedFields, disappearedFields }
+      const appearedFieldSchemas = appearedFields
+        .map((r) => scope.fields.get(r))
+        .filter(Boolean)
+        .map((f) => serializeFieldEntry(f, 12))
+      const changedFields = []
+      for (const [r, prevSig] of initialFieldSignatures.entries()) {
+        if (!currentRefs.has(r)) continue
+        const f = scope.fields.get(r)
+        if (!f) continue
+        if (computeFieldConstraintSignature(f) !== prevSig) {
+          changedFields.push(serializeFieldEntry(f, 12))
+        }
+      }
+      return {
+        appearedFields,
+        disappearedFields,
+        ...(appearedFieldSchemas.length ? { appearedFieldSchemas } : {}),
+        ...(changedFields.length ? { changedFields } : {}),
+        ...(cascadeLog.length ? { cascadeChanges: cloneSafe(cascadeLog) } : {})
+      }
     }
+
+    // Unified response builder so EVERY post-start exit (including pending_confirmation & errors) carries delta + revisions
+    const makeActResponse = (payload, isError = false) =>
+      makeTextResponse(
+        {
+          ...payload,
+          scope: scope.id,
+          opId,
+          dataRevision: scope.dataRevision.value,
+          schemaRevision: scope.schemaRevision.value,
+          ...buildDelta(),
+          durationMs: Math.round((performance.now() - startTime) * 100) / 100
+        },
+        isError
+      )
 
     const skipRemaining = (fromIndex, reason) => {
       for (let j = fromIndex; j < args.steps.length; j += 1) {
@@ -861,18 +965,12 @@ class UiAgentBridge {
       controller.abort()
       if (scope.currentGeneration === gen) scope.currentGeneration += 1
       skipRemaining(nextIndex, reason)
-      return makeTextResponse(
+      return makeActResponse(
         {
           status: 'aborted',
           abortedReason: reason,
-          scope: scope.id,
-          opId,
-          dataRevision: scope.dataRevision.value,
-          schemaRevision: scope.schemaRevision.value,
           appliedSteps,
-          skippedSteps,
-          ...buildDelta(),
-          durationMs: Math.round((performance.now() - startTime) * 100) / 100
+          skippedSteps
         },
         true
       )
@@ -882,23 +980,17 @@ class UiAgentBridge {
       controller.abort()
       if (scope.currentGeneration === gen) scope.currentGeneration += 1
       skipRemaining(stepIndex + 1, 'previous_step_pending_timeout')
-      return makeTextResponse(
+      return makeActResponse(
         {
           status: 'pending',
           code,
-          scope: scope.id,
-          opId,
           appliedSteps,
           pendingStep: { stepIndex, op, ...pendingDetail },
           skippedSteps,
-          dataRevision: scope.dataRevision.value,
-          schemaRevision: scope.schemaRevision.value,
-          ...buildDelta(),
           ...extra,
           message:
             extra.message ||
-            `步骤 ${stepIndex}（${op}）异步等待超时（>${timeoutMs}ms），已中止后续步骤并递增代次隔离旧回调`,
-          durationMs: Math.round((performance.now() - startTime) * 100) / 100
+            `步骤 ${stepIndex}（${op}）异步等待超时（>${timeoutMs}ms），已中止后续步骤并递增代次隔离旧回调`
         },
         true
       )
@@ -907,12 +999,10 @@ class UiAgentBridge {
     // F004: Detect concurrent user edits that occurred after this ui_act began
     const finalizeConcurrentConflict = (stepIndex, op, targetRef, currentValue) => {
       skipRemaining(stepIndex + 1, 'concurrent_modification')
-      return makeTextResponse(
+      return makeActResponse(
         {
           status: 'conflict',
           code: 'concurrent_modification',
-          scope: scope.id,
-          opId,
           ref: targetRef,
           currentValue: cloneSafe(currentValue),
           appliedSteps,
@@ -923,19 +1013,22 @@ class UiAgentBridge {
             ref: targetRef,
             message: `异步执行期间检测到用户手动修改${targetRef ? `（${targetRef}）` : ''}，已停止覆盖`
           },
-          skippedSteps,
-          dataRevision: scope.dataRevision.value,
-          schemaRevision: scope.schemaRevision.value,
-          ...buildDelta(),
-          durationMs: Math.round((performance.now() - startTime) * 100) / 100
+          skippedSteps
         },
         true
       )
     }
 
+    let currentStepIndex = 0
+    let currentStepOp = args.steps[0]?.op || 'unknown'
+    let currentPatchProgress = null
+
     try {
       for (let i = 0; i < args.steps.length; i += 1) {
         const step = args.steps[i]
+        currentStepIndex = i
+        currentStepOp = step?.op || 'unknown'
+        currentPatchProgress = null
         const cpBeforeStep = this.checkActiveCheckpoint(scope, instanceId, gen)
         if (!cpBeforeStep.ok) return finalizeAborted(cpBeforeStep.reason, i)
 
@@ -948,18 +1041,12 @@ class UiAgentBridge {
           const values = step.values
           if (!values || typeof values !== 'object' || Array.isArray(values)) {
             skipRemaining(i + 1, 'previous_step_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: 'patch', code: 'invalid_args', message: 'patch.values 必须为对象' },
-                skippedSteps,
-                dataRevision: scope.dataRevision.value,
-                schemaRevision: scope.schemaRevision.value,
-                ...buildDelta(),
-                durationMs: Math.round((performance.now() - startTime) * 100) / 100
+                skippedSteps
               },
               true
             )
@@ -969,8 +1056,17 @@ class UiAgentBridge {
           const failedFields = []
           const skippedFields = []
           const entries = Object.entries(values)
+          currentPatchProgress = {
+            stepIndex: i,
+            entries,
+            fieldIndex: -1,
+            appliedFields,
+            failedFields,
+            skippedFields
+          }
 
           for (let k = 0; k < entries.length; k += 1) {
+            currentPatchProgress.fieldIndex = k
             const [ref, nextVal] = entries[k]
             // Checkpoint 3: before every field write
             const cpWrite = this.checkActiveCheckpoint(scope, instanceId, gen)
@@ -1007,7 +1103,15 @@ class UiAgentBridge {
             }
 
             if (!field.isWritable()) {
-              failedFields.push({ ref, code: 'field_not_writable', message: `字段 ${ref} 当前只读或禁用` })
+              const disabledReason = field.getDisabledReason?.() || ''
+              failedFields.push({
+                ref,
+                code: 'field_not_writable',
+                ...(disabledReason ? { disabledReason } : {}),
+                message: disabledReason
+                  ? `字段 ${ref} 当前不可编辑：${disabledReason}`
+                  : `字段 ${ref} 当前只读或禁用`
+              })
               if (mode === 'stop_on_error') {
                 for (let m = k + 1; m < entries.length; m += 1) {
                   skippedFields.push({ ref: entries[m][0], reason: 'previous_field_failed' })
@@ -1079,8 +1183,24 @@ class UiAgentBridge {
                 }
 
                 const resolved = resolveRace.value || []
-                const matched = resolved.find((item) => item.value === nextVal && !item.disabled)
-                if (!matched) {
+                const exact = resolved.find((item) => item.value === nextVal)
+                if (exact && exact.disabled) {
+                  failedFields.push({
+                    ref,
+                    code: 'option_disabled',
+                    value: nextVal,
+                    ...(exact.disabledReason ? { disabledReason: exact.disabledReason } : {}),
+                    message: `选项 ${JSON.stringify(nextVal)} 当前不可选${exact.disabledReason ? `：${exact.disabledReason}` : ''}`
+                  })
+                  if (mode === 'stop_on_error') {
+                    for (let m = k + 1; m < entries.length; m += 1) {
+                      skippedFields.push({ ref: entries[m][0], reason: 'previous_field_failed' })
+                    }
+                    break
+                  }
+                  continue
+                }
+                if (!exact) {
                   failedFields.push({
                     ref,
                     code: 'invalid_option_value',
@@ -1098,8 +1218,25 @@ class UiAgentBridge {
               }
             } else if (field.getOptions && nextVal !== '' && nextVal !== null && nextVal !== undefined) {
               const opts = field.getOptions() || []
-              const matched = opts.find((o) => o.value === nextVal && !o.disabled)
-              if (!matched) {
+              const exact = opts.find((o) => o.value === nextVal)
+              if (exact && exact.disabled) {
+                failedFields.push({
+                  ref,
+                  code: 'option_disabled',
+                  value: nextVal,
+                  ...(exact.disabledReason ? { disabledReason: exact.disabledReason } : {}),
+                  allowedValues: opts.filter((o) => !o.disabled).map((o) => o.value),
+                  message: `选项 ${JSON.stringify(nextVal)} 当前不可选${exact.disabledReason ? `：${exact.disabledReason}` : ''}`
+                })
+                if (mode === 'stop_on_error') {
+                  for (let m = k + 1; m < entries.length; m += 1) {
+                    skippedFields.push({ ref: entries[m][0], reason: 'previous_field_failed' })
+                  }
+                  break
+                }
+                continue
+              }
+              if (!exact) {
                 failedFields.push({
                   ref,
                   code: 'invalid_option_value',
@@ -1144,6 +1281,7 @@ class UiAgentBridge {
 
             field.setValue(nextVal, { source: 'agent', opId })
             await nextTick()
+            await nextTick()
 
             const actualVal = cloneSafe(field.getValue())
             if (!deepEqual(actualVal, nextVal)) {
@@ -1167,6 +1305,7 @@ class UiAgentBridge {
             scope.markFieldTouched(ref)
             touchedRefs.push(ref)
             batchUndoEntries.push({ ref, beforeValue: beforeVal, afterValue: actualVal })
+            syncCascadeUndoEntries()
             appliedFields.push({ ref, value: actualVal })
             if (stepDelayMs > 0) {
               await pauseForVisualStep(Math.round(stepDelayMs * 0.55), controller.signal)
@@ -1183,6 +1322,7 @@ class UiAgentBridge {
             }
           }
 
+          currentPatchProgress.fieldIndex = -1
           const settle = await this.waitWithTimeout(scope, timeoutMs, controller.signal)
           if (settle.timedOut) {
             return finalizePending(i, 'patch', { appliedFields, failedFields, skippedFields })
@@ -1201,39 +1341,29 @@ class UiAgentBridge {
               appliedSteps.push({ stepIndex: i, op: 'patch', partial: true, appliedFields, failedFields, skippedFields })
             }
             skipRemaining(i + 1, 'previous_step_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: 'patch', appliedFields, failedFields, skippedFields },
-                skippedSteps,
-                dataRevision: scope.dataRevision.value,
-                schemaRevision: scope.schemaRevision.value,
-                ...buildDelta(),
-                durationMs: Math.round((performance.now() - startTime) * 100) / 100
+                skippedSteps
               },
               true
             )
           }
 
+          currentPatchProgress = null
           appliedSteps.push({ stepIndex: i, op: 'patch', appliedFields })
         } else if (step.op === 'addRow' || step.op === 'updateRow' || step.op === 'removeRow') {
           const col = scope.collections.get(step.collection)
           if (!col) {
             skipRemaining(i + 1, 'previous_step_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: step.op, code: 'collection_not_found', message: `未找到集合：${step.collection}` },
-                skippedSteps,
-                dataRevision: scope.dataRevision.value,
-                schemaRevision: scope.schemaRevision.value,
-                ...buildDelta()
+                skippedSteps
               },
               true
             )
@@ -1247,14 +1377,11 @@ class UiAgentBridge {
             const preCheck = this.verifyConfirmation(scope, 'removeRow', { collection: step.collection, rowId: step.rowId }, token, { consume: false })
             if (!preCheck.ok) {
               skipRemaining(i + 1, 'pending_confirmation')
-              return makeTextResponse({
+              return makeActResponse({
                 status: 'pending_confirmation',
-                scope: scope.id,
-                opId,
                 action: 'removeRow',
                 confirmationToken: preCheck.token,
                 argsHash: preCheck.argsHash,
-                dataRevision: scope.dataRevision.value,
                 appliedSteps,
                 skippedSteps,
                 message: preCheck.message
@@ -1292,14 +1419,11 @@ class UiAgentBridge {
               const finalCheck = this.verifyConfirmation(scope, 'removeRow', { collection: step.collection, rowId: step.rowId }, token, { consume: true })
               if (!finalCheck.ok) {
                 skipRemaining(i + 1, 'pending_confirmation')
-                return makeTextResponse({
+                return makeActResponse({
                   status: 'pending_confirmation',
-                  scope: scope.id,
-                  opId,
                   action: 'removeRow',
                   confirmationToken: finalCheck.token,
                   argsHash: finalCheck.argsHash,
-                  dataRevision: scope.dataRevision.value,
                   appliedSteps,
                   skippedSteps,
                   message: finalCheck.message
@@ -1358,17 +1482,12 @@ class UiAgentBridge {
             appliedSteps.push({ stepIndex: i, op: step.op, collection: step.collection, result: cloneSafe(stepResult) })
           } catch (err) {
             skipRemaining(i + 1, 'previous_step_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: step.op, code: 'collection_op_failed', message: err.message },
-                skippedSteps,
-                dataRevision: scope.dataRevision.value,
-                schemaRevision: scope.schemaRevision.value,
-                ...buildDelta()
+                skippedSteps
               },
               true
             )
@@ -1383,11 +1502,9 @@ class UiAgentBridge {
           const p = scope.pickers.get(step.picker)
           if (!p) {
             skipRemaining(i + 1, 'previous_step_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: step.op, code: 'picker_not_found', message: `未找到选择器：${step.picker}` },
                 skippedSteps
@@ -1565,16 +1682,12 @@ class UiAgentBridge {
             appliedSteps.push({ stepIndex: i, op: step.op, picker: step.picker, result: cloneSafe(stepResult) })
           } catch (err) {
             skipRemaining(i + 1, 'previous_step_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: step.op, code: 'picker_op_failed', message: err.message },
-                skippedSteps,
-                dataRevision: scope.dataRevision.value,
-                schemaRevision: scope.schemaRevision.value
+                skippedSteps
               },
               true
             )
@@ -1591,18 +1704,13 @@ class UiAgentBridge {
           appliedSteps.push({ stepIndex: i, op: 'validate', ...validation })
           if (!validation.valid && mode === 'stop_on_error') {
             skipRemaining(i + 1, 'validation_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: 'validate', code: 'validation_failed', errors: validation.errors },
                 skippedSteps,
-                validationErrors: validation.errors,
-                dataRevision: scope.dataRevision.value,
-                schemaRevision: scope.schemaRevision.value,
-                ...buildDelta()
+                validationErrors: validation.errors
               },
               true
             )
@@ -1625,6 +1733,9 @@ class UiAgentBridge {
           scope.aiTouchedFields.clear()
           scope.undoStack.length = 0
           batchUndoEntries.length = 0
+          cascadeLog.length = 0
+          flushedCascadeCursor = 0
+          scope.clearValidate?.()
           scope.bumpDataRevision({ source: 'agent' })
           scope.bumpSchemaRevision()
           // F006: Never ignore settle timeout in reset branch!
@@ -1650,11 +1761,9 @@ class UiAgentBridge {
             }
             if (record.status === 'failed') {
               skipRemaining(i + 1, 'previous_step_failed')
-              return makeTextResponse(
+              return makeActResponse(
                 {
                   status: 'failed',
-                  scope: scope.id,
-                  opId,
                   idempotentReplay: true,
                   appliedSteps,
                   failedStep: {
@@ -1681,11 +1790,9 @@ class UiAgentBridge {
                 continue
               }
               skipRemaining(i + 1, 'previous_step_failed')
-              return makeTextResponse(
+              return makeActResponse(
                 {
                   status: 'failed',
-                  scope: scope.id,
-                  opId,
                   idempotentReplay: true,
                   appliedSteps,
                   failedStep: {
@@ -1703,8 +1810,15 @@ class UiAgentBridge {
 
           const submitAction = scope.actions.get('submit')
           if (!submitAction) {
-            return makeTextResponse(
-              { status: 'error', code: 'action_not_supported', message: '当前区域未声明 submit 动作' },
+            skipRemaining(i + 1, 'previous_step_failed')
+            return makeActResponse(
+              {
+                status: 'error',
+                code: 'action_not_supported',
+                appliedSteps,
+                skippedSteps,
+                message: '当前区域未声明 submit 动作'
+              },
               true
             )
           }
@@ -1718,14 +1832,11 @@ class UiAgentBridge {
             const preCheck = this.verifyConfirmation(scope, 'submit', { opId }, token, { consume: false })
             if (!preCheck.ok) {
               skipRemaining(i + 1, 'pending_confirmation')
-              return makeTextResponse({
+              return makeActResponse({
                 status: 'pending_confirmation',
-                scope: scope.id,
-                opId,
                 action: 'submit',
                 confirmationToken: preCheck.token,
                 argsHash: preCheck.argsHash,
-                dataRevision: scope.dataRevision.value,
                 appliedSteps,
                 skippedSteps,
                 message: preCheck.message
@@ -1741,11 +1852,9 @@ class UiAgentBridge {
           const validation = valRace.value
           if (!validation.valid) {
             skipRemaining(i + 1, 'validation_failed')
-            return makeTextResponse(
+            return makeActResponse(
               {
                 status: 'failed',
-                scope: scope.id,
-                opId,
                 appliedSteps,
                 failedStep: { stepIndex: i, op: 'submit', code: 'validation_failed', errors: validation.errors },
                 skippedSteps,
@@ -1772,14 +1881,11 @@ class UiAgentBridge {
             const finalCheck = this.verifyConfirmation(scope, 'submit', { opId }, token, { consume: true })
             if (!finalCheck.ok) {
               skipRemaining(i + 1, 'pending_confirmation')
-              return makeTextResponse({
+              return makeActResponse({
                 status: 'pending_confirmation',
-                scope: scope.id,
-                opId,
                 action: 'submit',
                 confirmationToken: finalCheck.token,
                 argsHash: finalCheck.argsHash,
-                dataRevision: scope.dataRevision.value,
                 appliedSteps,
                 skippedSteps,
                 message: finalCheck.message
@@ -1832,6 +1938,9 @@ class UiAgentBridge {
 
       let validationErrors = []
       if (args.validateAfter) {
+        currentStepIndex = args.steps.length - 1
+        currentStepOp = 'validateAfter'
+        currentPatchProgress = null
         scope.clearActiveTarget?.()
         const valRace = await raceTimeout(scope.runValidate(), timeoutMs, 'VALIDATE_TIMEOUT')
         if (valRace.timedOut) {
@@ -1862,7 +1971,62 @@ class UiAgentBridge {
 
       scope.onActCompleted?.(finalPayload)
       return makeTextResponse(finalPayload)
+    } catch (err) {
+      const errMessage = err?.message || String(err)
+      let failedStep = {
+        stepIndex: currentStepIndex,
+        op: currentStepOp,
+        code: 'step_execution_error',
+        message: errMessage
+      }
+      if (currentPatchProgress) {
+        const { stepIndex, entries, fieldIndex, appliedFields, failedFields, skippedFields } =
+          currentPatchProgress
+        const failingEntry = fieldIndex >= 0 && fieldIndex < entries.length ? entries[fieldIndex] : null
+        if (failingEntry) {
+          failedFields.push({
+            ref: failingEntry[0],
+            code: 'step_execution_error',
+            message: errMessage
+          })
+          for (let m = fieldIndex + 1; m < entries.length; m += 1) {
+            skippedFields.push({ ref: entries[m][0], reason: 'previous_field_failed' })
+          }
+        }
+        if (appliedFields.length > 0) {
+          appliedSteps.push({
+            stepIndex,
+            op: 'patch',
+            partial: true,
+            appliedFields,
+            failedFields,
+            skippedFields
+          })
+        }
+        failedStep = {
+          stepIndex,
+          op: 'patch',
+          code: 'step_execution_error',
+          message: errMessage,
+          appliedFields,
+          failedFields,
+          skippedFields
+        }
+      }
+      if (currentStepOp !== 'validateAfter') {
+        skipRemaining(currentStepIndex + 1, 'previous_step_failed')
+      }
+      return makeActResponse(
+        {
+          status: 'failed',
+          appliedSteps,
+          failedStep,
+          skippedSteps
+        },
+        true
+      )
     } finally {
+      scope.endCascadeCapture?.()
       this.activeActs.delete(opId)
       scope.clearActiveTarget?.()
       flushUndoBatch()

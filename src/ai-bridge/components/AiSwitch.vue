@@ -18,7 +18,7 @@ function onUserChange(val) {
   emit('update:modelValue', next)
   if (scopeCtx?.scope && fieldMeta?.prop) {
     scopeCtx.scope.bumpDataRevision({ source: 'user' })
-    scopeCtx.scope.clearFieldTouched(fieldMeta.prop)
+    scopeCtx.scope.clearFieldTouched(fieldMeta.prop, { source: 'user' })
     fieldMeta.setError('')
   }
 }
@@ -29,6 +29,10 @@ if (scopeCtx?.scope && fieldMeta?.prop) {
     label: fieldMeta.label,
     type: 'switch',
     aiHint: fieldMeta.aiHint,
+    getHint: fieldMeta.getHint,
+    getDisabledReason: fieldMeta.getDisabledReason,
+    getDependsOn: fieldMeta.getDependsOn,
+    getAffects: fieldMeta.getAffects,
     hasOpaqueValidator: fieldMeta.hasOpaqueValidator,
     getValue: () => Boolean(props.modelValue),
     setValue: (val) => {

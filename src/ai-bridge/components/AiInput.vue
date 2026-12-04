@@ -21,7 +21,7 @@ function onUserInput(val) {
   emit('update:modelValue', val)
   if (scopeCtx?.scope && fieldMeta?.prop) {
     scopeCtx.scope.bumpDataRevision({ source: 'user' })
-    scopeCtx.scope.clearFieldTouched(fieldMeta.prop)
+    scopeCtx.scope.clearFieldTouched(fieldMeta.prop, { source: 'user' })
     fieldMeta.setError('')
   }
 }
@@ -32,6 +32,10 @@ if (scopeCtx?.scope && fieldMeta?.prop) {
     label: fieldMeta.label,
     type: props.type === 'textarea' ? 'textarea' : 'input',
     aiHint: fieldMeta.aiHint,
+    getHint: fieldMeta.getHint,
+    getDisabledReason: fieldMeta.getDisabledReason,
+    getDependsOn: fieldMeta.getDependsOn,
+    getAffects: fieldMeta.getAffects,
     hasOpaqueValidator: fieldMeta.hasOpaqueValidator,
     getValue: () => props.modelValue,
     setValue: (val) => {

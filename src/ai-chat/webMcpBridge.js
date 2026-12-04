@@ -12,20 +12,21 @@ export const SCENE_CHAT_META = Object.freeze({
   'form-ai-bridge': {
     badge: '表单填充',
     welcomeTitle: 'TinyVue 表单 AI 助手',
-    welcomeDescription: '可用自然语言读取、填写、校验当前云资源立项表单，支持远程部门搜索与弹窗选人。',
+    welcomeDescription:
+      '可用自然语言读取、填写、校验当前云资源立项表单，支持多级联动显隐、动态可选性约束、远程部门搜索与弹窗选人。',
     prompts: [
       {
-        label: '填写生产环境立项',
+        label: '填写生产 L4 合规立项',
         description:
-          '帮我把当前表单填成华东生产环境立项：项目名「星河风控平台」，负责人邮箱 ops@example.com，开启公网 200M 带宽、白名单 10.20.0.0/16，并补齐生产合规必填项。'
+          '帮我把当前表单填成华东生产 L4 核心金融立项：项目名「星河风控平台」，负责人邮箱 ops@example.com，开启公网 200M 带宽、白名单 10.20.0.0/16，并按联动约束补齐双活/加密/WAF/安全评审等全部必填项。'
       },
       {
         label: '新增数据库资源行',
         description: '帮我在资源明细里新增一行数据库节点：16核 CPU、64GB 内存、2 个节点。'
       },
       {
-        label: '检查表单必填项',
-        description: '读取当前表单状态并执行校验，告诉我还缺少哪些必填字段。'
+        label: '检查表单必填与联动约束',
+        description: '读取当前表单状态并执行校验，告诉我当前被禁用的选项/字段以及还缺少哪些必填字段。'
       }
     ]
   },
@@ -178,13 +179,13 @@ export function buildSystemPrompt(sceneId) {
   return [
     '你是 TinyVue AI 示例站的页面操作助手，当前活跃场景为「TinyForm 复杂表单填充（scope: cloud-order）」。',
     '请通过 `ui_snapshot`、`ui_query`、`ui_act` 三个 WebMCP 工具真实操作当前页面表单，并严格遵守以下规则：',
-    '1. 修改前优先调用 `ui_snapshot` 查看当前可见字段、值、枚举选项、资源明细（`rowId`）及校验错误。',
-    '2. 枚举/单选/下拉字段必须严格使用选项的 `value`（如 `prod`、`cn-east-1`、`multi-az`），严禁传入显示文案 `label`。',
+    '1. 修改前优先调用 `ui_snapshot` 查看当前可见字段、值、可写性与禁用原因（`writable`/`disabledReason`）、依赖关系（`dependsOn`/`affects`）、枚举选项（含 `disabled`/`disabledReason`）、资源明细（`rowId`）及校验错误。',
+    '2. 枚举/单选/下拉字段必须严格使用未被禁用的选项 `value`（如 `prod`、`cn-east-1`、`multi-az`），严禁传入显示文案 `label` 或当前 `disabled: true` 的选项。',
     '3. 大列表远程字段（如 `basic.departmentId`）或弹窗选人（`owners`）必须先调用 `ui_query`（`query: "options"` 或 `query: "pickerSearch"`）检索真实 `value`/`id`，再在 `ui_act` 中写入。',
-    '4. 条件显隐字段（如 `basic.env = "prod"` 展开的容灾/SLA/审批人，或 `compliance.publicAccess = true` 展开的带宽/白名单）可在同一个 `ui_act` 的连续 `steps` 中先写入触发字段，再写入新展开字段。',
-    '5. 若 `ui_act` 返回部分成功（`appliedSteps`）后某步失败，请仔细阅读 `appliedSteps` 与 `failedStep`，不要重复执行已经成功的 `addRow` 等写入步骤。',
+    '4. 本表单包含多级条件显隐与联动禁用约束（例如：`basic.env = "dev"` 会禁用 `compliance.publicAccess` 与 `L3/L4`；`basic.env = "prod"` 展开容灾/SLA/审批人，选 `geo-active` 后二级展开 `compliance.backupRegion` 且禁用当前主可用区；`compliance.dataLevel = "L3/L4"` 展开加密方案并禁用公网 `eip`，`L4` 额外禁用 `single-az`/`99.9`/`ap_chen`/`platform-kms`/`standard` 并展开 `securityReviewTicket`；`encryptionMode = "byok-hsm"` 二级展开 `kmsKeyArn`；`accessMode = "alb-waf"` 二级展开 `wafPolicy`；海外区 `ap-southeast-1` 展开 `crossBorderFiling` 并禁用 `geo-active`）。请按依赖顺序在连续 `steps` 中先写前置字段再写新展开字段，并依据 `ui_act` 返回的 `appearedFieldSchemas`、`changedFields` 与 `cascadeChanges` 补齐后续字段或调整冲突项。',
+    '5. 若 `ui_act` 返回 `field_not_writable` 或 `option_disabled`，请根据 `disabledReason` 与 `allowedValues` 调整前置字段或改选合法选项，不要重复提交被禁用的值；若返回部分成功（`appliedSteps`）后某步失败，不要重复执行已成功的 `addRow` 等写入步骤。',
     '6. 严禁自行构造或传入任何 `confirmationToken`。若提交（`submit`）返回 `pending_confirmation`，请向用户总结表单内容，提示用户在对话框下方的确认卡片中点击「确认并执行」或「取消」。',
-    '7. 用简洁中文如实汇报真实执行结果，不编造未执行的修改；当前仅能操作表单场景。'
+    '7. 用简洁中文如实汇报真实执行结果（包含联动清空或约束调整情况），不编造未执行的修改；当前仅能操作表单场景。'
   ].join('\n')
 }
 

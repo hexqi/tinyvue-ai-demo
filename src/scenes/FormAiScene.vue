@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import TinyButton from '@opentiny/vue-button'
 import TinyDialogBox from '@opentiny/vue-dialog-box'
 import {
@@ -19,15 +19,19 @@ import {
   useChoiceSource
 } from '../ai-bridge'
 import {
+  ACCESS_MODE_OPTIONS,
   ALL_DEPARTMENTS,
   ALL_OWNERS,
   APPROVER_OPTIONS,
   DATA_LEVEL_OPTIONS,
   DR_LEVEL_OPTIONS,
+  ENCRYPTION_MODE_OPTIONS,
   ENV_OPTIONS,
+  NOTIFY_CHANNEL_OPTIONS,
   REGION_OPTIONS,
   ROLE_OPTIONS,
   SLA_OPTIONS,
+  WAF_POLICY_OPTIONS,
   calculateMonthlyCost,
   createInitialOrder
 } from './formAiData'
@@ -45,6 +49,7 @@ const copied = ref('')
 const submitHistory = ref([])
 const pendingConfirmInfo = ref(null)
 const comparisonReport = ref(null)
+const cascadeNotices = ref([])
 const visualStepDemo = ref(true)
 const selectedPromptId = ref('prod-setup')
 let copyTimer = null
@@ -83,6 +88,207 @@ async function waitDelay(ms, signal) {
   })
 }
 
+const showProdCompliance = computed(() => order.basic.env === 'prod')
+const showBackupRegion = computed(
+  () => showProdCompliance.value && order.compliance.drLevel === 'geo-active'
+)
+const showCrossBorderFiling = computed(() => order.basic.region === 'ap-southeast-1')
+const showEncryptionMode = computed(
+  () => order.compliance.dataLevel === 'L3' || order.compliance.dataLevel === 'L4'
+)
+const showKmsKeyArn = computed(
+  () => showEncryptionMode.value && order.compliance.encryptionMode === 'byok-hsm'
+)
+const showSecurityReviewTicket = computed(() => order.compliance.dataLevel === 'L4')
+const showPublicNetwork = computed(() => Boolean(order.compliance.publicAccess))
+const showWafPolicy = computed(
+  () => showPublicNetwork.value && order.compliance.accessMode === 'alb-waf'
+)
+const showNotifyChannel = computed(() => Boolean(order.delivery.notifyStakeholders))
+const showWebhookUrl = computed(
+  () => showNotifyChannel.value && order.delivery.notifyChannel === 'webhook'
+)
+
+const publicAccessDisabled = computed(() => order.basic.env === 'dev')
+const publicAccessDisabledReason = computed(() =>
+  publicAccessDisabled.value ? '开发环境仅限内网调试，禁止开启公网访问' : ''
+)
+
+const dataLevelOptions = computed(() =>
+  DATA_LEVEL_OPTIONS.map((opt) => {
+    if (order.basic.env === 'dev' && (opt.value === 'L3' || opt.value === 'L4')) {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: '开发环境禁止接入 L3/L4 敏感或核心金融数据'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const dataLevelConstraintNote = computed(() => {
+  if (order.basic.env === 'dev') return '开发环境仅支持 L1/L2，L3/L4 已禁用'
+  if (order.compliance.dataLevel === 'L4') {
+    return 'L4 将禁用单可用区、99.9% SLA、平台 KMS、EIP 直连及普通审批，并展开安全评审单号'
+  }
+  if (order.compliance.dataLevel === 'L3') {
+    return 'L3 已展开数据加密方案，且公网访问禁止 EIP 直连'
+  }
+  return ''
+})
+
+const drLevelOptions = computed(() =>
+  DR_LEVEL_OPTIONS.map((opt) => {
+    if (opt.value === 'single-az' && order.compliance.dataLevel === 'L4') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: 'L4 核心金融/隐私数据禁止单可用区部署'
+      }
+    }
+    if (opt.value === 'geo-active' && order.basic.region === 'ap-southeast-1') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: '海外可用区暂不支持境内两地三中心双活'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const drLevelConstraintNote = computed(() => {
+  const notes = []
+  if (order.compliance.dataLevel === 'L4') notes.push('L4 禁止单可用区')
+  if (order.basic.region === 'ap-southeast-1') notes.push('海外区不支持两地三中心双活')
+  if (order.compliance.drLevel === 'geo-active') notes.push('已展开异地容灾备区')
+  return notes.join('；')
+})
+
+const backupRegionOptions = computed(() =>
+  REGION_OPTIONS.map((opt) => {
+    if (opt.value === order.basic.region) {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: '容灾备区不可与主可用区相同'
+      }
+    }
+    if (opt.value === 'ap-southeast-1') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: '境内两地三中心双活暂不支持海外备区'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const slaOptions = computed(() =>
+  SLA_OPTIONS.map((opt) => {
+    if (opt.value === '99.9' && order.compliance.dataLevel === 'L4') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: 'L4 核心数据要求 SLA 目标不低于 99.95%'
+      }
+    }
+    if (opt.value === '99.99' && order.compliance.drLevel === 'single-az') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: '单可用区架构无法承诺 99.99% SLA'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const slaConstraintNote = computed(() => {
+  const notes = []
+  if (order.compliance.dataLevel === 'L4') notes.push('L4 要求 SLA ≥ 99.95%')
+  if (order.compliance.drLevel === 'single-az') notes.push('单可用区不可选 99.99%')
+  return notes.join('；')
+})
+
+const approverOptions = computed(() =>
+  APPROVER_OPTIONS.map((opt) => {
+    if (opt.value === 'ap_chen' && order.compliance.dataLevel === 'L4') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: 'L4 核心数据须由信息安全负责人或云平台 VP 审批'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const approverConstraintNote = computed(() =>
+  order.compliance.dataLevel === 'L4' ? 'L4 核心数据仅允许信息安全负责人或云平台 VP 审批' : ''
+)
+
+const encryptionModeOptions = computed(() =>
+  ENCRYPTION_MODE_OPTIONS.map((opt) => {
+    if (opt.value === 'platform-kms' && order.compliance.dataLevel === 'L4') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: 'L4 核心数据禁止使用共享平台托管 KMS，须选专属 KMS 或自带密钥'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const encryptionConstraintNote = computed(() => {
+  if (order.compliance.dataLevel === 'L4') {
+    return 'L4 禁止平台托管 KMS；选择 BYOK/HSM 将展开自带密钥 Key ID'
+  }
+  return '选择自带密钥（BYOK / HSM）将展开密钥 Key ID 必填项'
+})
+
+const accessModeOptions = computed(() =>
+  ACCESS_MODE_OPTIONS.map((opt) => {
+    if (
+      opt.value === 'eip' &&
+      (order.compliance.dataLevel === 'L3' || order.compliance.dataLevel === 'L4')
+    ) {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: 'L3/L4 敏感数据开启公网访问必须经由 ALB + WAF 防护'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const accessModeConstraintNote = computed(() =>
+  order.compliance.dataLevel === 'L3' || order.compliance.dataLevel === 'L4'
+    ? 'L3/L4 敏感数据禁用 EIP 直连，仅支持 ALB + WAF'
+    : '选择 ALB + WAF 将展开 WAF 防护等级'
+)
+
+const wafPolicyOptions = computed(() =>
+  WAF_POLICY_OPTIONS.map((opt) => {
+    if (opt.value === 'standard' && order.compliance.dataLevel === 'L4') {
+      return {
+        ...opt,
+        disabled: true,
+        disabledReason: 'L4 核心数据公网暴露须启用金融级严格 WAF 防护'
+      }
+    }
+    return { ...opt }
+  })
+)
+
+const wafPolicyConstraintNote = computed(() =>
+  order.compliance.dataLevel === 'L4' ? 'L4 核心数据仅支持金融级严格 WAF 防护' : ''
+)
+
 const rules = computed(() => {
   const base = {
     'basic.projectName': [{ required: true, message: '请输入项目名称', trigger: 'blur' }],
@@ -100,12 +306,55 @@ const rules = computed(() => {
     ],
     'compliance.dataLevel': [{ required: true, message: '请选择数据分级', trigger: 'change' }]
   }
-  if (order.basic.env === 'prod') {
+  if (showCrossBorderFiling.value) {
+    base['compliance.crossBorderFiling'] = [
+      { required: true, message: '海外可用区必须填写跨境合规备案号', trigger: 'blur' },
+      {
+        pattern: /^CBF-\d{6}$/,
+        message: '备案号格式如 CBF-202601',
+        trigger: 'blur'
+      }
+    ]
+  }
+  if (showProdCompliance.value) {
     base['compliance.drLevel'] = [{ required: true, message: '生产环境必须选择容灾等级', trigger: 'change' }]
     base['compliance.sla'] = [{ required: true, message: '生产环境必须指定 SLA 目标', trigger: 'change' }]
     base['compliance.approver'] = [{ required: true, message: '生产环境必须指定变更审批人', trigger: 'change' }]
   }
-  if (order.compliance.publicAccess) {
+  if (showBackupRegion.value) {
+    base['compliance.backupRegion'] = [
+      { required: true, message: '两地三中心双活必须指定异地容灾备区', trigger: 'change' }
+    ]
+  }
+  if (showEncryptionMode.value) {
+    base['compliance.encryptionMode'] = [
+      { required: true, message: 'L3/L4 敏感数据必须选择数据加密方案', trigger: 'change' }
+    ]
+  }
+  if (showKmsKeyArn.value) {
+    base['compliance.kmsKeyArn'] = [
+      { required: true, message: 'BYOK 模式必须填写自带密钥 Key ID', trigger: 'blur' },
+      {
+        pattern: /^kms:[a-z0-9-]+:[a-z0-9-]+$/i,
+        message: '密钥格式如 kms:cn-east-1:fin-key-01',
+        trigger: 'blur'
+      }
+    ]
+  }
+  if (showSecurityReviewTicket.value) {
+    base['compliance.securityReviewTicket'] = [
+      { required: true, message: 'L4 核心数据必须关联安全评审单号', trigger: 'blur' },
+      {
+        pattern: /^SEC-\d{6}$/,
+        message: '安全评审单号格式如 SEC-202601',
+        trigger: 'blur'
+      }
+    ]
+  }
+  if (showPublicNetwork.value) {
+    base['compliance.accessMode'] = [
+      { required: true, message: '开启公网访问必须选择公网接入方式', trigger: 'change' }
+    ]
     base['compliance.bandwidthMbps'] = [
       {
         required: true,
@@ -125,6 +374,26 @@ const rules = computed(() => {
       }
     ]
   }
+  if (showWafPolicy.value) {
+    base['compliance.wafPolicy'] = [
+      { required: true, message: 'ALB + WAF 模式必须选择 WAF 防护等级', trigger: 'change' }
+    ]
+  }
+  if (showNotifyChannel.value) {
+    base['delivery.notifyChannel'] = [
+      { required: true, message: '开启通知时必须选择通知渠道', trigger: 'change' }
+    ]
+  }
+  if (showWebhookUrl.value) {
+    base['delivery.webhookUrl'] = [
+      { required: true, message: '自定义 Webhook 模式必须填写回调地址', trigger: 'blur' },
+      {
+        pattern: /^https:\/\/.+/,
+        message: 'Webhook 地址必须以 https:// 开头',
+        trigger: 'blur'
+      }
+    ]
+  }
   return base
 })
 
@@ -132,14 +401,68 @@ const estimatedMonthlyCost = computed(() =>
   calculateMonthlyCost(
     order.resources,
     order.compliance.bandwidthMbps,
-    order.compliance.publicAccess
+    order.compliance.publicAccess,
+    {
+      drLevel: showProdCompliance.value ? order.compliance.drLevel : '',
+      accessMode: showPublicNetwork.value ? order.compliance.accessMode : '',
+      wafPolicy: showWafPolicy.value ? order.compliance.wafPolicy : '',
+      encryptionMode: showEncryptionMode.value ? order.compliance.encryptionMode : ''
+    }
   )
 )
+
+function readOrderFieldValue(refPath) {
+  if (!refPath || typeof refPath !== 'string') return undefined
+  const parts = refPath.split('.')
+  let cur = order
+  for (const part of parts) {
+    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined
+    cur = cur[part]
+  }
+  return cur
+}
+
+function writeOrderFieldValue(refPath, val) {
+  if (!refPath || typeof refPath !== 'string') return false
+  const parts = refPath.split('.')
+  if (parts.length < 2) return false
+  let cur = order
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    if (cur === null || cur === undefined || typeof cur !== 'object') return false
+    cur = cur[parts[i]]
+  }
+  const leaf = parts[parts.length - 1]
+  if (cur && typeof cur === 'object' && leaf in cur) {
+    cur[leaf] = val
+    return true
+  }
+  return false
+}
+
+function snapshotOrderFields() {
+  return {
+    basic: { ...order.basic },
+    compliance: { ...order.compliance },
+    delivery: { ...order.delivery }
+  }
+}
+
+function applyOrderFieldsSnapshot(snap) {
+  if (!snap) return
+  Object.assign(order.basic, snap.basic)
+  Object.assign(order.compliance, snap.compliance)
+  Object.assign(order.delivery, snap.delivery)
+}
 
 const scope = createAiScope({
   id: 'cloud-order',
   title: '企业级云资源与项目立项申请单',
   description: '包含基础信息、级联/远程部门、可编辑资源明细、条件合规配置与弹窗选负责人的复杂表单',
+  readModelValue: readOrderFieldValue,
+  writeModelValue: writeOrderFieldValue,
+  snapshotModel: snapshotOrderFields,
+  applyModelSnapshot: applyOrderFieldsSnapshot,
+  reconcileAfterUndo: () => reconcileDependencies('undo', { silent: true }),
   extendSnapshot: () => ({
     estimatedMonthlyCost: estimatedMonthlyCost.value,
     submitCount: submitHistory.value.length
@@ -176,22 +499,340 @@ const scope = createAiScope({
   }
 })
 
-// Clear region-dependent department when region changes
-watch(
-  () => order.basic.region,
-  (newRegion) => {
-    if (!order.basic.departmentId) return
-    const current = ALL_DEPARTMENTS.find((d) => d.value === order.basic.departmentId)
-    if (current && current.region !== newRegion) {
-      order.basic.departmentId = ''
+// Unified deterministic dependency reconciliation for option disabling, cascade clears, and hidden field cleanup
+const DEPENDENCY_DRIVERS = [
+  { ref: 'basic.env', get: () => order.basic.env },
+  { ref: 'basic.region', get: () => order.basic.region },
+  { ref: 'compliance.dataLevel', get: () => order.compliance.dataLevel },
+  { ref: 'compliance.drLevel', get: () => order.compliance.drLevel },
+  { ref: 'compliance.publicAccess', get: () => order.compliance.publicAccess },
+  { ref: 'compliance.accessMode', get: () => order.compliance.accessMode },
+  { ref: 'compliance.encryptionMode', get: () => order.compliance.encryptionMode },
+  { ref: 'delivery.notifyStakeholders', get: () => order.delivery.notifyStakeholders },
+  { ref: 'delivery.notifyChannel', get: () => order.delivery.notifyChannel }
+]
+
+function findDisabledOption(options, value) {
+  if (value === '' || value === null || value === undefined) return null
+  const found = options.find((opt) => opt.value === value)
+  return found && found.disabled ? found : null
+}
+
+function reconcileDependencies(triggeredBy, { silent = false } = {}) {
+  const localEvents = []
+  const applyCascade = (refPath, currentVal, setter, nextVal, reason) => {
+    if (Object.is(currentVal, nextVal)) return
+    setter(nextVal)
+    scope.clearFieldTouched(refPath)
+    scope.fields.get(refPath)?.setError?.('')
+    if (!silent) {
+      scope.recordCascadeChange({
+        ref: refPath,
+        from: currentVal,
+        to: nextVal,
+        reason,
+        triggeredBy
+      })
+      localEvents.push({ ref: refPath, reason })
     }
-    scope.bumpSchemaRevision()
   }
-)
+
+  // 1. Region -> Department compatibility
+  if (order.basic.departmentId) {
+    const dept = ALL_DEPARTMENTS.find((d) => d.value === order.basic.departmentId)
+    if (dept && dept.region !== order.basic.region) {
+      applyCascade(
+        'basic.departmentId',
+        order.basic.departmentId,
+        (v) => (order.basic.departmentId = v),
+        '',
+        '可用区已变更，原归属部门不在新可用区范围内，已自动清空'
+      )
+    }
+  }
+
+  // 2. Env === 'dev' -> disables publicAccess & L3/L4 dataLevel
+  if (order.basic.env === 'dev') {
+    if (order.compliance.publicAccess) {
+      applyCascade(
+        'compliance.publicAccess',
+        order.compliance.publicAccess,
+        (v) => (order.compliance.publicAccess = v),
+        false,
+        '开发环境仅限内网调试，已自动关闭公网访问'
+      )
+    }
+    const disabledDataLevel = findDisabledOption(dataLevelOptions.value, order.compliance.dataLevel)
+    if (disabledDataLevel) {
+      applyCascade(
+        'compliance.dataLevel',
+        order.compliance.dataLevel,
+        (v) => (order.compliance.dataLevel = v),
+        '',
+        `${disabledDataLevel.disabledReason}，已自动清空原数据分级`
+      )
+    }
+  }
+
+  // 3. Overseas cross-border filing
+  if (!showCrossBorderFiling.value && order.compliance.crossBorderFiling) {
+    applyCascade(
+      'compliance.crossBorderFiling',
+      order.compliance.crossBorderFiling,
+      (v) => (order.compliance.crossBorderFiling = v),
+      '',
+      '已切回境内可用区，自动隐藏并清空跨境合规备案号'
+    )
+  }
+
+  // 4. Production compliance chain (drLevel -> backupRegion, sla, approver)
+  if (!showProdCompliance.value) {
+    if (order.compliance.drLevel) {
+      applyCascade(
+        'compliance.drLevel',
+        order.compliance.drLevel,
+        (v) => (order.compliance.drLevel = v),
+        '',
+        '非生产环境自动隐藏并清空容灾等级'
+      )
+    }
+    if (order.compliance.backupRegion) {
+      applyCascade(
+        'compliance.backupRegion',
+        order.compliance.backupRegion,
+        (v) => (order.compliance.backupRegion = v),
+        '',
+        '非生产环境自动隐藏并清空异地容灾备区'
+      )
+    }
+    if (order.compliance.sla) {
+      applyCascade(
+        'compliance.sla',
+        order.compliance.sla,
+        (v) => (order.compliance.sla = v),
+        '',
+        '非生产环境自动隐藏并清空 SLA 目标'
+      )
+    }
+    if (order.compliance.approver) {
+      applyCascade(
+        'compliance.approver',
+        order.compliance.approver,
+        (v) => (order.compliance.approver = v),
+        '',
+        '非生产环境自动隐藏并清空变更审批人'
+      )
+    }
+  } else {
+    const disabledDr = findDisabledOption(drLevelOptions.value, order.compliance.drLevel)
+    if (disabledDr) {
+      applyCascade(
+        'compliance.drLevel',
+        order.compliance.drLevel,
+        (v) => (order.compliance.drLevel = v),
+        '',
+        `${disabledDr.disabledReason}，已自动清空容灾等级`
+      )
+    }
+    if (!showBackupRegion.value && order.compliance.backupRegion) {
+      applyCascade(
+        'compliance.backupRegion',
+        order.compliance.backupRegion,
+        (v) => (order.compliance.backupRegion = v),
+        '',
+        '容灾等级不再为两地三中心双活，已自动清空异地容灾备区'
+      )
+    } else if (showBackupRegion.value) {
+      const disabledBackup = findDisabledOption(
+        backupRegionOptions.value,
+        order.compliance.backupRegion
+      )
+      if (disabledBackup) {
+        applyCascade(
+          'compliance.backupRegion',
+          order.compliance.backupRegion,
+          (v) => (order.compliance.backupRegion = v),
+          '',
+          `${disabledBackup.disabledReason}，已自动清空异地容灾备区`
+        )
+      }
+    }
+    const disabledSla = findDisabledOption(slaOptions.value, order.compliance.sla)
+    if (disabledSla) {
+      applyCascade(
+        'compliance.sla',
+        order.compliance.sla,
+        (v) => (order.compliance.sla = v),
+        '',
+        `${disabledSla.disabledReason}，已自动清空原 SLA 目标`
+      )
+    }
+    const disabledApprover = findDisabledOption(approverOptions.value, order.compliance.approver)
+    if (disabledApprover) {
+      applyCascade(
+        'compliance.approver',
+        order.compliance.approver,
+        (v) => (order.compliance.approver = v),
+        '',
+        `${disabledApprover.disabledReason}，已自动清空原审批人`
+      )
+    }
+  }
+
+  // 5. Data level -> encryptionMode -> kmsKeyArn & securityReviewTicket
+  if (!showEncryptionMode.value) {
+    if (order.compliance.encryptionMode) {
+      applyCascade(
+        'compliance.encryptionMode',
+        order.compliance.encryptionMode,
+        (v) => (order.compliance.encryptionMode = v),
+        '',
+        '数据分级无需强制加密配置，已自动清空数据加密方案'
+      )
+    }
+    if (order.compliance.kmsKeyArn) {
+      applyCascade(
+        'compliance.kmsKeyArn',
+        order.compliance.kmsKeyArn,
+        (v) => (order.compliance.kmsKeyArn = v),
+        '',
+        '已自动清空自带密钥 Key ID'
+      )
+    }
+  } else {
+    const disabledEnc = findDisabledOption(
+      encryptionModeOptions.value,
+      order.compliance.encryptionMode
+    )
+    if (disabledEnc) {
+      applyCascade(
+        'compliance.encryptionMode',
+        order.compliance.encryptionMode,
+        (v) => (order.compliance.encryptionMode = v),
+        '',
+        `${disabledEnc.disabledReason}，已自动清空原加密方案`
+      )
+    }
+    if (!showKmsKeyArn.value && order.compliance.kmsKeyArn) {
+      applyCascade(
+        'compliance.kmsKeyArn',
+        order.compliance.kmsKeyArn,
+        (v) => (order.compliance.kmsKeyArn = v),
+        '',
+        '加密方案不再为 BYOK/HSM，已自动清空自带密钥 Key ID'
+      )
+    }
+  }
+
+  if (!showSecurityReviewTicket.value && order.compliance.securityReviewTicket) {
+    applyCascade(
+      'compliance.securityReviewTicket',
+      order.compliance.securityReviewTicket,
+      (v) => (order.compliance.securityReviewTicket = v),
+      '',
+      '数据分级不再为 L4，已自动清空安全评审单号'
+    )
+  }
+
+  // 6. Public access -> accessMode -> wafPolicy & cidrWhitelist
+  if (!showPublicNetwork.value) {
+    if (order.compliance.accessMode) {
+      applyCascade(
+        'compliance.accessMode',
+        order.compliance.accessMode,
+        (v) => (order.compliance.accessMode = v),
+        '',
+        '已关闭公网访问，自动清空公网接入方式'
+      )
+    }
+    if (order.compliance.wafPolicy) {
+      applyCascade(
+        'compliance.wafPolicy',
+        order.compliance.wafPolicy,
+        (v) => (order.compliance.wafPolicy = v),
+        '',
+        '已关闭公网访问，自动清空 WAF 防护等级'
+      )
+    }
+    if (order.compliance.cidrWhitelist) {
+      applyCascade(
+        'compliance.cidrWhitelist',
+        order.compliance.cidrWhitelist,
+        (v) => (order.compliance.cidrWhitelist = v),
+        '',
+        '已关闭公网访问，自动清空 CIDR 白名单'
+      )
+    }
+  } else {
+    const disabledAccess = findDisabledOption(accessModeOptions.value, order.compliance.accessMode)
+    if (disabledAccess) {
+      applyCascade(
+        'compliance.accessMode',
+        order.compliance.accessMode,
+        (v) => (order.compliance.accessMode = v),
+        '',
+        `${disabledAccess.disabledReason}，已自动清空原公网接入方式`
+      )
+    }
+    if (!showWafPolicy.value && order.compliance.wafPolicy) {
+      applyCascade(
+        'compliance.wafPolicy',
+        order.compliance.wafPolicy,
+        (v) => (order.compliance.wafPolicy = v),
+        '',
+        '公网接入方式不再为 ALB + WAF，已自动清空 WAF 防护等级'
+      )
+    } else if (showWafPolicy.value) {
+      const disabledWaf = findDisabledOption(wafPolicyOptions.value, order.compliance.wafPolicy)
+      if (disabledWaf) {
+        applyCascade(
+          'compliance.wafPolicy',
+          order.compliance.wafPolicy,
+          (v) => (order.compliance.wafPolicy = v),
+          '',
+          `${disabledWaf.disabledReason}，已自动清空原 WAF 防护等级`
+        )
+      }
+    }
+  }
+
+  // 7. Delivery notifications -> notifyChannel -> webhookUrl
+  if (!showNotifyChannel.value) {
+    if (order.delivery.webhookUrl) {
+      applyCascade(
+        'delivery.webhookUrl',
+        order.delivery.webhookUrl,
+        (v) => (order.delivery.webhookUrl = v),
+        '',
+        '已关闭干系人通知，自动清空 Webhook 回调地址'
+      )
+    }
+  } else if (!showWebhookUrl.value && order.delivery.webhookUrl) {
+    applyCascade(
+      'delivery.webhookUrl',
+      order.delivery.webhookUrl,
+      (v) => (order.delivery.webhookUrl = v),
+      '',
+      '通知渠道不再为自定义 Webhook，已自动清空回调地址'
+    )
+  }
+
+  if (localEvents.length > 0) {
+    cascadeNotices.value = localEvents
+    pendingConfirmInfo.value = null
+    const cascadedRefs = localEvents.map((item) => item.ref)
+    nextTick(() => scope.clearValidate(cascadedRefs))
+  }
+}
 
 watch(
-  () => [order.basic.env, order.compliance.publicAccess],
-  () => {
+  () => DEPENDENCY_DRIVERS.map((d) => d.get()),
+  (nextVals, prevVals) => {
+    const changed = DEPENDENCY_DRIVERS.filter((_, idx) => !Object.is(nextVals[idx], prevVals[idx])).map(
+      (d) => d.ref
+    )
+    if (!changed.length) return
+    reconcileDependencies(changed.join(', '))
     scope.bumpSchemaRevision()
   }
 )
@@ -483,6 +1124,9 @@ function resetFormState(ctx = { source: 'user' }) {
   Object.assign(order.delivery, fresh.delivery)
   nextRowSeq = 2
   pendingConfirmInfo.value = null
+  cascadeNotices.value = []
+  scope.clearValidate()
+  nextTick(() => scope.clearValidate())
   if (ctx?.source !== 'agent') {
     scope.aiTouchedFields.clear()
     scope.undoStack.length = 0
@@ -528,9 +1172,9 @@ const PRESET_BATCH_FILL = {
         'basic.departmentId': 'dept_cn_east_1_01',
         'basic.launchDate': '2026-12-20',
         'basic.ownerEmail': 'risk-platform@example.com',
-        'compliance.publicAccess': true,
         'compliance.dataLevel': 'L4',
-        'delivery.notes': '核心交易链路，需同城双活与公网白名单隔离'
+        'compliance.publicAccess': true,
+        'delivery.notes': '核心交易链路，需同城双活、专属加密与 ALB+WAF 白名单隔离'
       }
     },
     {
@@ -548,9 +1192,18 @@ const PRESET_BATCH_FILL = {
       values: {
         'compliance.drLevel': 'multi-az',
         'compliance.sla': '99.99',
-        'compliance.approver': 'ap_chen',
+        'compliance.approver': 'ap_lin',
+        'compliance.encryptionMode': 'dedicated-kms',
+        'compliance.securityReviewTicket': 'SEC-202601',
+        'compliance.accessMode': 'alb-waf',
         'compliance.bandwidthMbps': 200,
         'compliance.cidrWhitelist': '10.20.0.0/16'
+      }
+    },
+    {
+      op: 'patch',
+      values: {
+        'compliance.wafPolicy': 'strict'
       }
     },
     {
@@ -561,15 +1214,73 @@ const PRESET_BATCH_FILL = {
   ]
 }
 
+const PRESET_MULTI_LEVEL_CASCADE = {
+  scope: 'cloud-order',
+  mode: 'stop_on_error',
+  validateAfter: true,
+  steps: [
+    {
+      op: 'patch',
+      values: {
+        'basic.projectName': '核心清算两地三中心升级',
+        'basic.env': 'prod',
+        'basic.region': 'cn-east-1',
+        'basic.departmentId': 'dept_cn_east_1_25',
+        'basic.launchDate': '2026-12-28',
+        'basic.ownerEmail': 'clearing-sre@example.com',
+        'compliance.dataLevel': 'L4',
+        'compliance.publicAccess': false,
+        'delivery.notifyStakeholders': true,
+        'delivery.notifyChannel': 'webhook',
+        'delivery.notes': '两地三中心双活 + BYOK 自带密钥 + Webhook 变更通知'
+      }
+    },
+    {
+      op: 'patch',
+      values: {
+        'compliance.drLevel': 'geo-active',
+        'compliance.sla': '99.99',
+        'compliance.approver': 'ap_zhao',
+        'compliance.encryptionMode': 'byok-hsm',
+        'compliance.securityReviewTicket': 'SEC-202609',
+        'delivery.webhookUrl': 'https://hooks.example.com/ops/cloud-order'
+      }
+    },
+    {
+      op: 'patch',
+      values: {
+        'compliance.backupRegion': 'cn-north-1',
+        'compliance.kmsKeyArn': 'kms:cn-east-1:clearing-hsm-01'
+      }
+    },
+    {
+      op: 'pickerApply',
+      picker: 'owners',
+      ids: ['u_102', 'u_108']
+    }
+  ]
+}
+
 const PROMPT_TASKS = [
   {
     id: 'prod-setup',
-    label: '生产立项全量配置',
+    label: '生产 L4 全量配置',
     prompt:
-      '将项目设为「华东金融风控平台」，切到生产环境并开启公网访问，新增计算与数据库资源行，补齐容灾/SLA/审批人与 CIDR，并指派张明远、李思琪为负责人',
+      '将项目设为「华东金融风控平台」，切到生产环境与 L4 核心数据并开启公网访问（联动禁用单可用区、99.9% SLA、EIP 与普通审批），补齐专属 KMS、安全评审单、ALB+严格 WAF、CIDR 及资源行并指派负责人',
     run: (stepDelayMs) =>
       invokeTool(BRIDGE_TOOL_NAMES.act, {
         ...PRESET_BATCH_FILL,
+        stepDelayMs
+      })
+  },
+  {
+    id: 'geo-byok-cascade',
+    label: '多级联动（双活+BYOK）',
+    prompt:
+      '配置生产 L4 两地三中心双活（二级展开异地备区并自动禁用当前主区）、BYOK 自带密钥（二级展开密钥 Key ID）与自定义 Webhook 通知（二级展开回调 URL）',
+    run: (stepDelayMs) =>
+      invokeTool(BRIDGE_TOOL_NAMES.act, {
+        ...PRESET_MULTI_LEVEL_CASCADE,
         stepDelayMs
       })
   },
@@ -780,6 +1491,9 @@ async function confirmPendingSubmit() {
 function handleUndoLastBatch() {
   const report = scope.undoLastBatch()
   if (report.restored.length || report.skippedUserModified.length) {
+    cascadeNotices.value = []
+    pendingConfirmInfo.value = null
+    nextTick(() => scope.clearValidate())
     statusMessage.value = `已撤销 ${report.restored.length} 个 AI 填充字段` +
       (report.skippedUserModified.length
         ? `（跳过 ${report.skippedUserModified.length} 个已被手动修改的字段）`
@@ -805,6 +1519,7 @@ async function runControlledComparison() {
 
     // 1. Run aggregated batch mode (1 snapshot + 1 multi-step act)
     resetFormState()
+    await nextTick()
     const batchStart = performance.now()
     const snapIn = JSON.stringify({ scope: 'cloud-order' })
     const snapOut = await document.modelContext.executeTool(snapTool, snapIn)
@@ -817,23 +1532,21 @@ async function runControlledComparison() {
 
     // 2. Run controlled per-field sequential mode using the exact same effective writer & target state
     resetFormState()
+    await nextTick()
     const seqStart = performance.now()
     let seqCalls = 0
     let seqBytes = 0
-    const seqSteps = [
-      ...Object.entries(PRESET_BATCH_FILL.steps[0].values).map(([k, v]) => ({
-        op: 'patch',
-        values: { [k]: v }
-      })),
-      PRESET_BATCH_FILL.steps[1],
-      PRESET_BATCH_FILL.steps[2],
-      ...Object.entries(PRESET_BATCH_FILL.steps[3].values).map(([k, v]) => ({
-        op: 'patch',
-        values: { [k]: v }
-      })),
-      PRESET_BATCH_FILL.steps[4],
-      { op: 'validate' }
-    ]
+    const seqSteps = []
+    for (const step of PRESET_BATCH_FILL.steps) {
+      if (step.op === 'patch' && step.values) {
+        for (const [k, v] of Object.entries(step.values)) {
+          seqSteps.push({ op: 'patch', values: { [k]: v } })
+        }
+      } else {
+        seqSteps.push(step)
+      }
+    }
+    seqSteps.push({ op: 'validate' })
     for (const singleStep of seqSteps) {
       const inp = JSON.stringify({ scope: 'cloud-order', steps: [singleStep] })
       const out = await document.modelContext.executeTool(actTool, inp)
@@ -904,6 +1617,19 @@ async function copyResult() {
         </div>
 
         <div class="form-canvas-body">
+          <div
+            v-if="cascadeNotices.length"
+            class="cascade-banner"
+            data-testid="cascade-banner"
+            role="status"
+          >
+            <div class="cascade-banner-content">
+              <strong>表单联动更新：</strong>
+              <span>{{ cascadeNotices.map((item) => item.reason).join('；') }}</span>
+            </div>
+            <button type="button" class="text-button" @click="cascadeNotices = []">知道了</button>
+          </div>
+
           <AiForm :ai-scope="scope" :model="order" :rules="rules" label-position="top">
             <div class="form-section">
               <h3 class="form-section-title">基础信息</h3>
@@ -911,13 +1637,39 @@ async function copyResult() {
                 <AiFormItem prop="basic.projectName" label="项目名称" ai-hint="立项业务名称">
                   <AiInput v-model="order.basic.projectName" placeholder="例如：华东金融风控平台" />
                 </AiFormItem>
-                <AiFormItem prop="basic.env" label="部署环境" ai-hint="选择 prod 将展开生产合规必填项">
+                <AiFormItem
+                  prop="basic.env"
+                  label="部署环境"
+                  ai-hint="dev 会禁用公网访问和 L3/L4 数据分级；prod 会展开容灾、SLA 与审批人"
+                  :affects="[
+                    'compliance.publicAccess',
+                    'compliance.dataLevel',
+                    'compliance.drLevel',
+                    'compliance.sla',
+                    'compliance.approver'
+                  ]"
+                >
                   <AiRadioGroup v-model="order.basic.env" :options="ENV_OPTIONS" />
                 </AiFormItem>
-                <AiFormItem prop="basic.region" label="可用区" ai-hint="切换可用区会联动更新可选部门范围">
+                <AiFormItem
+                  prop="basic.region"
+                  label="可用区"
+                  ai-hint="切换可用区会联动部门范围与双活备区可选性；选择海外区会展开跨境备案并禁用两地三中心双活"
+                  :affects="[
+                    'basic.departmentId',
+                    'compliance.drLevel',
+                    'compliance.backupRegion',
+                    'compliance.crossBorderFiling'
+                  ]"
+                >
                   <AiSelect v-model="order.basic.region" :options="REGION_OPTIONS" />
                 </AiFormItem>
-                <AiFormItem prop="basic.departmentId" label="归属部门" ai-hint="请先用 ui_query(options) 检索">
+                <AiFormItem
+                  prop="basic.departmentId"
+                  label="归属部门"
+                  ai-hint="随可用区动态过滤，请先用 ui_query(options) 检索"
+                  :depends-on="['basic.region']"
+                >
                   <AiSelect
                     v-model="order.basic.departmentId"
                     :options-source="departments"
@@ -1070,31 +1822,175 @@ async function copyResult() {
             <div class="form-section">
               <h3 class="form-section-title">网络与合规</h3>
               <div class="form-grid-2">
-                <AiFormItem prop="compliance.dataLevel" label="数据安全分级">
-                  <AiSelect v-model="order.compliance.dataLevel" :options="DATA_LEVEL_OPTIONS" />
+                <AiFormItem
+                  prop="compliance.dataLevel"
+                  label="数据安全分级"
+                  ai-hint="L3/L4 会展开加密方案并限制公网接入方式；L4 额外展开安全评审单并禁用单可用区、99.9% SLA、平台 KMS 及普通审批"
+                  :constraint-note="dataLevelConstraintNote"
+                  :depends-on="['basic.env']"
+                  :affects="[
+                    'compliance.drLevel',
+                    'compliance.sla',
+                    'compliance.approver',
+                    'compliance.encryptionMode',
+                    'compliance.securityReviewTicket',
+                    'compliance.accessMode',
+                    'compliance.wafPolicy'
+                  ]"
+                >
+                  <AiSelect v-model="order.compliance.dataLevel" :options="dataLevelOptions" />
                 </AiFormItem>
                 <AiFormItem
                   prop="compliance.publicAccess"
                   label="公网访问"
-                  ai-hint="开启后展开公网带宽与 CIDR 白名单"
+                  ai-hint="开启后展开公网接入方式、带宽与 CIDR 白名单；开发环境禁用"
+                  :disabled-reason="publicAccessDisabledReason"
+                  :depends-on="['basic.env']"
+                  :affects="[
+                    'compliance.accessMode',
+                    'compliance.wafPolicy',
+                    'compliance.bandwidthMbps',
+                    'compliance.cidrWhitelist'
+                  ]"
                 >
-                  <AiSwitch v-model="order.compliance.publicAccess" />
+                  <AiSwitch
+                    v-model="order.compliance.publicAccess"
+                    :disabled="publicAccessDisabled"
+                  />
                 </AiFormItem>
 
-                <template v-if="order.basic.env === 'prod'">
-                  <AiFormItem prop="compliance.drLevel" label="容灾等级">
-                    <AiSelect v-model="order.compliance.drLevel" :options="DR_LEVEL_OPTIONS" />
-                  </AiFormItem>
-                  <AiFormItem prop="compliance.sla" label="SLA 目标">
-                    <AiRadioGroup v-model="order.compliance.sla" :options="SLA_OPTIONS" />
-                  </AiFormItem>
-                  <AiFormItem prop="compliance.approver" label="变更审批人">
-                    <AiSelect v-model="order.compliance.approver" :options="APPROVER_OPTIONS" />
+                <template v-if="showCrossBorderFiling">
+                  <AiFormItem
+                    prop="compliance.crossBorderFiling"
+                    label="跨境合规备案号"
+                    ai-hint="亚太海外可用区必填，格式如 CBF-202601"
+                    :depends-on="['basic.region']"
+                  >
+                    <AiInput
+                      v-model="order.compliance.crossBorderFiling"
+                      placeholder="例如：CBF-202601"
+                    />
                   </AiFormItem>
                 </template>
 
-                <template v-if="order.compliance.publicAccess">
-                  <AiFormItem prop="compliance.bandwidthMbps" label="公网带宽 (Mbps)">
+                <template v-if="showProdCompliance">
+                  <AiFormItem
+                    prop="compliance.drLevel"
+                    label="容灾等级"
+                    ai-hint="选择 geo-active 将展开异地容灾备区；L4 禁用 single-az，海外区禁用 geo-active"
+                    :constraint-note="drLevelConstraintNote"
+                    :depends-on="['basic.env', 'basic.region', 'compliance.dataLevel']"
+                    :affects="['compliance.backupRegion', 'compliance.sla']"
+                  >
+                    <AiSelect v-model="order.compliance.drLevel" :options="drLevelOptions" />
+                  </AiFormItem>
+                  <template v-if="showBackupRegion">
+                    <AiFormItem
+                      prop="compliance.backupRegion"
+                      label="异地容灾备区"
+                      ai-hint="两地三中心双活二级联动字段，不可与主可用区相同"
+                      constraint-note="备区不可与当前主可用区相同，且仅支持境内可用区"
+                      :depends-on="['basic.region', 'compliance.drLevel']"
+                    >
+                      <AiSelect
+                        v-model="order.compliance.backupRegion"
+                        :options="backupRegionOptions"
+                      />
+                    </AiFormItem>
+                  </template>
+                  <AiFormItem
+                    prop="compliance.sla"
+                    label="SLA 目标"
+                    ai-hint="L4 禁用 99.9%；单可用区禁用 99.99%"
+                    :constraint-note="slaConstraintNote"
+                    :depends-on="['basic.env', 'compliance.dataLevel', 'compliance.drLevel']"
+                  >
+                    <AiRadioGroup v-model="order.compliance.sla" :options="slaOptions" />
+                  </AiFormItem>
+                  <AiFormItem
+                    prop="compliance.approver"
+                    label="变更审批人"
+                    ai-hint="L4 核心数据仅允许信息安全负责人或云平台 VP 审批"
+                    :constraint-note="approverConstraintNote"
+                    :depends-on="['basic.env', 'compliance.dataLevel']"
+                  >
+                    <AiSelect v-model="order.compliance.approver" :options="approverOptions" />
+                  </AiFormItem>
+                </template>
+
+                <template v-if="showEncryptionMode">
+                  <AiFormItem
+                    prop="compliance.encryptionMode"
+                    label="数据加密方案"
+                    ai-hint="L3/L4 必填；L4 禁用 platform-kms；选择 byok-hsm 将二级展开自带密钥 Key ID"
+                    :constraint-note="encryptionConstraintNote"
+                    :depends-on="['compliance.dataLevel']"
+                    :affects="['compliance.kmsKeyArn']"
+                  >
+                    <AiSelect
+                      v-model="order.compliance.encryptionMode"
+                      :options="encryptionModeOptions"
+                    />
+                  </AiFormItem>
+                  <template v-if="showKmsKeyArn">
+                    <AiFormItem
+                      prop="compliance.kmsKeyArn"
+                      label="自带密钥 Key ID"
+                      ai-hint="BYOK/HSM 二级联动字段，格式如 kms:cn-east-1:fin-key-01"
+                      :depends-on="['compliance.encryptionMode']"
+                    >
+                      <AiInput
+                        v-model="order.compliance.kmsKeyArn"
+                        placeholder="例如：kms:cn-east-1:fin-key-01"
+                      />
+                    </AiFormItem>
+                  </template>
+                </template>
+
+                <template v-if="showSecurityReviewTicket">
+                  <AiFormItem
+                    prop="compliance.securityReviewTicket"
+                    label="安全评审单号"
+                    ai-hint="L4 核心数据必填，格式如 SEC-202601"
+                    :depends-on="['compliance.dataLevel']"
+                  >
+                    <AiInput
+                      v-model="order.compliance.securityReviewTicket"
+                      placeholder="例如：SEC-202601"
+                    />
+                  </AiFormItem>
+                </template>
+
+                <template v-if="showPublicNetwork">
+                  <AiFormItem
+                    prop="compliance.accessMode"
+                    label="公网接入方式"
+                    ai-hint="L3/L4 禁用 eip 直连；选择 alb-waf 将二级展开 WAF 防护等级"
+                    :constraint-note="accessModeConstraintNote"
+                    :depends-on="['compliance.publicAccess', 'compliance.dataLevel']"
+                    :affects="['compliance.wafPolicy']"
+                  >
+                    <AiSelect v-model="order.compliance.accessMode" :options="accessModeOptions" />
+                  </AiFormItem>
+                  <template v-if="showWafPolicy">
+                    <AiFormItem
+                      prop="compliance.wafPolicy"
+                      label="WAF 防护等级"
+                      ai-hint="ALB + WAF 二级联动字段；L4 仅允许金融级严格防护（strict）"
+                      :constraint-note="wafPolicyConstraintNote"
+                      :depends-on="['compliance.accessMode', 'compliance.dataLevel']"
+                    >
+                      <AiRadioGroup
+                        v-model="order.compliance.wafPolicy"
+                        :options="wafPolicyOptions"
+                      />
+                    </AiFormItem>
+                  </template>
+                  <AiFormItem
+                    prop="compliance.bandwidthMbps"
+                    label="公网带宽 (Mbps)"
+                    :depends-on="['compliance.publicAccess']"
+                  >
                     <AiNumeric
                       v-model="order.compliance.bandwidthMbps"
                       :min="1"
@@ -1102,7 +1998,11 @@ async function copyResult() {
                       :step="10"
                     />
                   </AiFormItem>
-                  <AiFormItem prop="compliance.cidrWhitelist" label="CIDR 白名单">
+                  <AiFormItem
+                    prop="compliance.cidrWhitelist"
+                    label="CIDR 白名单"
+                    :depends-on="['compliance.publicAccess']"
+                  >
                     <AiInput
                       v-model="order.compliance.cidrWhitelist"
                       placeholder="例如：10.20.0.0/16"
@@ -1123,9 +2023,41 @@ async function copyResult() {
                     placeholder="补充架构或上线窗口说明"
                   />
                 </AiFormItem>
-                <AiFormItem prop="delivery.notifyStakeholders" label="同步通知干系人">
+                <AiFormItem
+                  prop="delivery.notifyStakeholders"
+                  label="同步通知干系人"
+                  ai-hint="开启后展开通知渠道，选择 webhook 将二级展开回调地址"
+                  :affects="['delivery.notifyChannel', 'delivery.webhookUrl']"
+                >
                   <AiSwitch v-model="order.delivery.notifyStakeholders" />
                 </AiFormItem>
+                <template v-if="showNotifyChannel">
+                  <AiFormItem
+                    prop="delivery.notifyChannel"
+                    label="通知渠道"
+                    ai-hint="选择 webhook 将展开 Webhook 回调地址必填项"
+                    :depends-on="['delivery.notifyStakeholders']"
+                    :affects="['delivery.webhookUrl']"
+                  >
+                    <AiSelect
+                      v-model="order.delivery.notifyChannel"
+                      :options="NOTIFY_CHANNEL_OPTIONS"
+                    />
+                  </AiFormItem>
+                  <template v-if="showWebhookUrl">
+                    <AiFormItem
+                      prop="delivery.webhookUrl"
+                      label="Webhook 回调地址"
+                      ai-hint="必须以 https:// 开头"
+                      :depends-on="['delivery.notifyChannel']"
+                    >
+                      <AiInput
+                        v-model="order.delivery.webhookUrl"
+                        placeholder="https://hooks.example.com/ops/cloud-order"
+                      />
+                    </AiFormItem>
+                  </template>
+                </template>
               </div>
             </div>
           </AiForm>
@@ -1267,6 +2199,33 @@ async function copyResult() {
                 "
               >
                 严格匹配测试
+              </button>
+              <button
+                type="button"
+                class="action-button"
+                @click="
+                  invokeTool(BRIDGE_TOOL_NAMES.act, {
+                    scope: 'cloud-order',
+                    mode: 'stop_on_error',
+                    steps: [
+                      {
+                        op: 'patch',
+                        values: {
+                          'basic.env': 'prod',
+                          'compliance.dataLevel': 'L4'
+                        }
+                      },
+                      {
+                        op: 'patch',
+                        values: {
+                          'compliance.drLevel': 'single-az'
+                        }
+                      }
+                    ]
+                  })
+                "
+              >
+                联动约束测试
               </button>
               <button type="button" class="action-button" @click="startNewSubmitIntent">
                 提交申请（确认门禁）

@@ -8,6 +8,10 @@ const props = defineProps({
   label: { type: String, required: true },
   required: { type: Boolean, default: false },
   aiHint: { type: String, default: '' },
+  disabledReason: { type: String, default: '' },
+  constraintNote: { type: String, default: '' },
+  dependsOn: { type: Array, default: () => [] },
+  affects: { type: Array, default: () => [] },
   hasOpaqueValidator: { type: Boolean, default: false }
 })
 
@@ -34,6 +38,10 @@ provide(AI_FIELD_META_KEY, {
   prop: props.prop,
   label: props.label,
   aiHint: props.aiHint,
+  getHint: () => props.aiHint,
+  getDisabledReason: () => props.disabledReason,
+  getDependsOn: () => (Array.isArray(props.dependsOn) ? props.dependsOn : []),
+  getAffects: () => (Array.isArray(props.affects) ? props.affects : []),
   hasOpaqueValidator: props.hasOpaqueValidator,
   isRequired: () => computedRequired.value,
   getRules: () => scopeCtx?.getRulesForProp?.(props.prop) || [],
@@ -61,6 +69,20 @@ provide(AI_FIELD_META_KEY, {
         </span>
       </template>
       <slot />
+      <p
+        v-if="disabledReason"
+        class="ai-field-note is-disabled-note"
+        :data-testid="`field-note-${prop}`"
+      >
+        {{ disabledReason }}
+      </p>
+      <p
+        v-else-if="constraintNote"
+        class="ai-field-note"
+        :data-testid="`field-note-${prop}`"
+      >
+        {{ constraintNote }}
+      </p>
     </TinyFormItem>
   </div>
 </template>

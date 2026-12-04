@@ -6,7 +6,7 @@
 
 ## 当前场景与能力
 
-- **TinyForm 复杂表单填充（默认场景）**：页面级 `UiAgentBridge` 聚合 18+ 表单控件、远程/级联部门检索、可编辑资源明细与分页弹窗选人，对外提供 `ui_snapshot` / `ui_act` / `ui_query` 原语工具与版本绑定确认门禁。
+- **TinyForm 复杂表单填充（默认场景）**：页面级 `UiAgentBridge` 聚合多级条件显隐、跨字段可写性与选项禁用约束、级联自动清理与安全撤销、远程/级联部门检索、可编辑资源明细与分页弹窗选人，对外提供 `ui_snapshot` / `ui_act` / `ui_query` 原语工具与版本绑定确认门禁。
 - **TinyGrid 表格控制**：通过 WebMCP 发现并操作 TinyGrid，支持读取列与数据、选中、插入、修改和删除行。可编辑 JSON 参数，查看实际调用请求与结果。
 - **右侧边 AI 对话助手**：基于 [TinyRobot 1.0](https://github.com/opentiny/tiny-robot/tree/demo/v1.0-showcase)（`@opentiny/tiny-robot-chat`），点击页面右下角 AI 图标即可在右侧展开对话框，直连 OpenAI 兼容接口（无需 API Key），通过自然语言实时操控当前页面的表单或表格，并支持模型切换、流式思考展示、会话历史与高危提交人工确认门禁。
 

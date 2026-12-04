@@ -11,7 +11,7 @@
 - 仓库：`https://github.com/hexqi/tinyvue-ai-demo`，默认分支 `main`。
 - GitHub Pages：`https://hexqi.github.io/tinyvue-ai-demo/`。
 - 当前已实现的真实场景包括（默认展示 TinyForm 复杂表单场景）：
-  1. **TinyForm 复杂表单填充（默认场景，页面/区域级 UI Agent Bridge）**：将 18+ 表单控件、120+ 远程/级联部门选项、可编辑资源明细（稳定 `rowId`）与分页弹窗选人聚合为文档级固定 3 个原语工具（`ui_snapshot` / `ui_act` / `ui_query`），含 Layer 1 纯前端确定性受控对照。
+  1. **TinyForm 复杂表单填充（默认场景，页面/区域级 UI Agent Bridge）**：将多级联动显隐与跨字段禁用约束表单（含开发环境禁用公网/L3-L4、L4 禁用单可用区/99.9% SLA/平台 KMS/EIP/标准 WAF/普通审批、两地三中心双活主备区互斥、BYOK 二级密钥、海外区跨境备案、Webhook 二级通知）、120+ 远程/级联部门选项、可编辑资源明细（稳定 `rowId`）与分页弹窗选人聚合为文档级固定 3 个原语工具（`ui_snapshot` / `ui_act` / `ui_query`），含 Layer 1 纯前端确定性受控对照。
   2. **TinyGrid 表格控制**：WebMCP 单组件聚合工具调用（发现工具、读取列与数据、选择、插入、修改、删除）。
 - 仅展示已真实实现的场景入口，不展示规划中的占位项。
 - 左侧业务画布与右侧手动 WebMCP 面板可直接离线操作页面真实组件，无需大模型、API Key 或后端；同时页面右下角提供基于 **TinyRobot 1.0**（`@opentiny/tiny-robot-chat`）的 **右侧边 AI 对话助手**，直连标准 OpenAI 兼容网关（无需 API Key，支持 `/models` 动态模型发现与 `/chat/completions` 流式 `tool_calls`），可通过自然语言真实操作当前活跃场景。不要将右侧手动 WebMCP 演示混淆为远程大模型调用，测试需区分确定性离线模拟协议测试与真实网关冒烟。
@@ -52,7 +52,7 @@
 - 使用 `document.modelContext.getTools()` 返回的原始工具对象调用 `executeTool(tool, JSON.stringify(args))`；工具对象含上下文引用，使用 `shallowRef`，避免转为深层 Vue Proxy。
 - 更新/删除行使用读取结果中的实际 `_RID`，不能用业务 `id` 代替。
 - 当前 `vue-common@3.32.0` 尚未在卸载时调用工具注销回调。现有场景通过 `KeepAlive` 缓存；导航折叠和断点变化不能导致表格反复挂卸或重复注册。新增动态场景时必须考虑工具生命周期。
-- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离、按 `opId` 入队/运行中取消（`uiAgentBridge.abortAct(opId)`）与版本绑定确认门禁；`ui_act` 支持可选 `stepDelayMs`（默认 `0`）配合红色虚线框（`[data-ai-active="true"]`）与顶部 `Send` 指令栏做对标 `ui-sdk.dev` 的逐项可视化演示。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
+- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树，`AiForm` 默认关闭 `validate-on-rule-change` 防止动态规则变更触发全表误报）自动登记普通字段及动态元数据（`dependsOn`/`affects`/`disabledReason` 与选项级 `disabled`/`disabledReason`），复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配（区分 `option_disabled` 与 `invalid_option_value`）、统一响应增量（含提前返回、确认门禁与异常兜底均返回 `appearedFieldSchemas`/`changedFields`/`cascadeChanges` 与最新版本号）、级联安全撤销（合并级联清空与已卸载条件子字段，并通过冲突预演避免间接覆盖用户后续手动修改）、`KeepAlive` 活跃检查、超时代次隔离、按 `opId` 入队/运行中取消（`uiAgentBridge.abortAct(opId)`）与版本绑定确认门禁；`ui_act` 支持可选 `stepDelayMs`（默认 `0`）配合红色虚线框（`[data-ai-active="true"]`）与顶部 `Send` 指令栏做对标 `ui-sdk.dev` 的逐项可视化演示。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
 - 右侧边 AI 对话助手采用 `TrChat` + `useChatRuntimeFromConversation` + `useConversation` + `toolPlugin`：
   - 默认接口为 `https://chat.bytedev.site/api/v1/llm/models`（兼容 `{ models }` 与 `{ data }`）与 `https://chat.bytedev.site/api/v1/llm/chat/completions`（无需 API Key 即可体验；支持在打开的 AI 对话框顶部输入可选用户 Bearer Token，缓存至 `localStorage` 键 `tinyvue-ai-demo:api-token:v1`，自动去重 `Bearer ` 前缀并携带至两接口的 `Authorization` 请求头，同时支持 `VITE_AI_MODELS_URL` / `VITE_AI_COMPLETIONS_URL` 覆盖）；`requestMessageFields` 保留 `reasoning_content` 以满足 DeepSeek 等思考模型多轮工具调用回传要求；SSE 归一化保护有效 `finish_reason` 不被网关尾部 `object: "chat.completion"` 空汇总块覆盖。
   - 默认推荐提示问题采用纵向全宽布局（`prompts.vertical: true`）并绑定 `@prompt-click` 点击即发送；右下角悬浮入口图标采用透明背景。

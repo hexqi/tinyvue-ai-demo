@@ -1,4 +1,12 @@
-import { computed, onActivated, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  reactive,
+  ref
+} from 'vue'
 import { uiAgentBridge } from './bridge'
 
 function deepEqual(a, b) {
@@ -11,6 +19,16 @@ function deepEqual(a, b) {
   }
 }
 
+function cloneSafe(val) {
+  if (val === undefined) return undefined
+  if (val === null || typeof val !== 'object') return val
+  try {
+    return JSON.parse(JSON.stringify(val))
+  } catch {
+    return val
+  }
+}
+
 export function createAiScope({
   id,
   title,
@@ -18,7 +36,13 @@ export function createAiScope({
   extendSnapshot = null,
   waitUntilSettled = null,
   validateExtra = null,
-  onActCompleted = null
+  onActCompleted = null,
+  onCascadeChange = null,
+  readModelValue = null,
+  writeModelValue = null,
+  snapshotModel = null,
+  applyModelSnapshot = null,
+  reconcileAfterUndo = null
 }) {
   const active = ref(true)
   const dataRevision = ref(1)
@@ -62,6 +86,38 @@ export function createAiScope({
     waitUntilSettled,
     validateExtra,
     onActCompleted,
+    onCascadeChange,
+    readModelValue,
+    writeModelValue,
+    snapshotModel,
+    applyModelSnapshot,
+    reconcileAfterUndo,
+    _activeCascadeLog: null,
+
+    beginCascadeCapture() {
+      const log = []
+      scope._activeCascadeLog = log
+      return log
+    },
+    endCascadeCapture() {
+      const log = scope._activeCascadeLog || []
+      scope._activeCascadeLog = null
+      return log
+    },
+    recordCascadeChange({ ref: fieldRef, from, to, reason, triggeredBy = '' }) {
+      if (deepEqual(from, to)) return
+      const entry = {
+        ref: fieldRef,
+        from,
+        to,
+        reason,
+        ...(triggeredBy ? { triggeredBy } : {})
+      }
+      if (Array.isArray(scope._activeCascadeLog)) {
+        scope._activeCascadeLog.push(entry)
+      }
+      scope.onCascadeChange?.(entry)
+    },
 
     bumpDataRevision({ source = 'agent' } = {}) {
       dataRevision.value += 1
@@ -77,8 +133,13 @@ export function createAiScope({
     markFieldTouched(refPath) {
       aiTouchedFields.add(refPath)
     },
-    clearFieldTouched(refPath) {
+    clearFieldTouched(refPath, { source = 'system' } = {}) {
       aiTouchedFields.delete(refPath)
+      if (source === 'user' && refPath) {
+        for (const batch of undoStack) {
+          batch.userEditedRefs?.add(refPath)
+        }
+      }
     },
     setActiveTarget(target) {
       activeTarget.value = target
@@ -99,6 +160,9 @@ export function createAiScope({
     },
     bindFormController(ctrl) {
       formController = ctrl
+    },
+    clearValidate(refs) {
+      formController?.clearValidate?.(refs)
     },
     async runValidate(refs) {
       const formRes = formController ? await formController.validate(refs) : { valid: true, errors: [] }
@@ -148,35 +212,156 @@ export function createAiScope({
           mergedMap.get(entry.ref).afterValue = entry.afterValue
         }
       }
-      const entries = [...mergedMap.values()]
+      const entries = [...mergedMap.values()].filter(
+        (entry) => !deepEqual(entry.beforeValue, entry.afterValue)
+      )
       if (entries.length) {
-        undoStack.push({ opId, entries })
+        undoStack.push({ opId, entries, userEditedRefs: new Set() })
       }
     },
     undoLastBatch() {
       const batch = undoStack.pop()
       if (!batch) return { restored: [], skippedUserModified: [] }
-      const restored = []
-      const skippedUserModified = []
-      for (let i = batch.entries.length - 1; i >= 0; i -= 1) {
-        const { ref: fieldRef, beforeValue, afterValue } = batch.entries[i]
+
+      const readVal = (fieldRef) => {
         const field = fields.get(fieldRef)
-        if (!field) continue
-        const current = field.getValue()
-        if (!deepEqual(current, afterValue)) {
+        if (field) return { ok: true, value: field.getValue() }
+        if (typeof scope.readModelValue === 'function') {
+          return { ok: true, value: scope.readModelValue(fieldRef) }
+        }
+        return { ok: false, value: undefined }
+      }
+
+      const writeVal = (fieldRef, value) => {
+        const field = fields.get(fieldRef)
+        if (field) {
+          field.setValue(value, { source: 'undo' })
+        } else if (typeof scope.writeModelValue === 'function') {
+          scope.writeModelValue(fieldRef, value)
+        }
+      }
+
+      const remainingCandidates = []
+      const skippedUserModified = []
+      const protectedUserValues = new Map()
+      const batchEntryRefs = new Set()
+
+      for (let i = 0; i < batch.entries.length; i += 1) {
+        const { ref: fieldRef, beforeValue, afterValue } = batch.entries[i]
+        batchEntryRefs.add(fieldRef)
+        const cur = readVal(fieldRef)
+        if (!cur.ok) continue
+        if (!deepEqual(cur.value, afterValue)) {
+          const snapCur = cloneSafe(cur.value)
           skippedUserModified.push({
             ref: fieldRef,
-            currentValue: current,
-            expectedAgentValue: afterValue
+            currentValue: snapCur,
+            expectedAgentValue: cloneSafe(afterValue)
           })
+          protectedUserValues.set(fieldRef, snapCur)
           continue
         }
-        field.setValue(beforeValue, { source: 'undo' })
-        aiTouchedFields.delete(fieldRef)
-        restored.push(fieldRef)
+        remainingCandidates.push({
+          fieldRef,
+          beforeValue,
+          afterValue,
+          currentValue: cloneSafe(cur.value)
+        })
       }
+
+      // Also protect any non-batch fields the user explicitly edited after this batch completed
+      if (batch.userEditedRefs && batch.userEditedRefs.size > 0) {
+        for (const editedRef of batch.userEditedRefs) {
+          if (batchEntryRefs.has(editedRef) || protectedUserValues.has(editedRef)) continue
+          const cur = readVal(editedRef)
+          if (cur.ok) {
+            protectedUserValues.set(editedRef, cloneSafe(cur.value))
+          }
+        }
+      }
+
+      const canSimulateRollback =
+        protectedUserValues.size > 0 &&
+        typeof scope.snapshotModel === 'function' &&
+        typeof scope.applyModelSnapshot === 'function' &&
+        typeof scope.readModelValue === 'function' &&
+        typeof scope.writeModelValue === 'function' &&
+        typeof scope.reconcileAfterUndo === 'function'
+
+      if (canSimulateRollback && remainingCandidates.length > 0) {
+        const preUndoSnapshot = scope.snapshotModel()
+
+        const findBrokenProtectedRefs = (candidates) => {
+          scope.applyModelSnapshot(preUndoSnapshot)
+          for (const item of candidates) {
+            scope.writeModelValue(item.fieldRef, item.beforeValue)
+          }
+          scope.reconcileAfterUndo()
+          const broken = []
+          for (const [pRef, expectedVal] of protectedUserValues.entries()) {
+            const actualVal = scope.readModelValue(pRef)
+            if (!deepEqual(actualVal, expectedVal)) {
+              broken.push(pRef)
+            }
+          }
+          return broken
+        }
+
+        while (remainingCandidates.length > 0) {
+          const broken = findBrokenProtectedRefs(remainingCandidates)
+          if (broken.length === 0) break
+
+          let culpritIdx = -1
+          let culpritConflictedRefs = broken
+          for (let idx = 0; idx < remainingCandidates.length; idx += 1) {
+            const withoutOne = remainingCandidates.filter((_, j) => j !== idx)
+            const brokenWithout = findBrokenProtectedRefs(withoutOne)
+            if (brokenWithout.length < broken.length) {
+              culpritIdx = idx
+              culpritConflictedRefs = broken.filter((r) => !brokenWithout.includes(r))
+              break
+            }
+          }
+          if (culpritIdx === -1) {
+            culpritIdx = 0
+          }
+          const [removed] = remainingCandidates.splice(culpritIdx, 1)
+          skippedUserModified.push({
+            ref: removed.fieldRef,
+            currentValue: removed.currentValue,
+            expectedAgentValue: cloneSafe(removed.afterValue),
+            reason: 'conflicts_with_user_modified_field',
+            conflictedRefs: culpritConflictedRefs
+          })
+        }
+
+        // Restore exact pre-undo state before committing the verified conflict-free candidates
+        scope.applyModelSnapshot(preUndoSnapshot)
+      }
+
+      for (const { fieldRef, beforeValue } of remainingCandidates) {
+        writeVal(fieldRef, beforeValue)
+        aiTouchedFields.delete(fieldRef)
+      }
+
+      if (remainingCandidates.length > 0) {
+        scope.reconcileAfterUndo?.()
+      }
+
+      const restored = []
+      for (const { fieldRef, beforeValue } of remainingCandidates) {
+        const finalVal =
+          typeof scope.readModelValue === 'function'
+            ? scope.readModelValue(fieldRef)
+            : beforeValue
+        if (deepEqual(finalVal, beforeValue)) {
+          restored.push(fieldRef)
+        }
+      }
+
       if (restored.length) {
         scope.bumpDataRevision({ source: 'user' })
+        scope.bumpSchemaRevision()
       }
       return { opId: batch.opId, restored, skippedUserModified }
     }
@@ -184,22 +369,24 @@ export function createAiScope({
 
   const unregister = uiAgentBridge.registerScope(scope)
 
-  onActivated(() => {
-    active.value = true
-    scope.currentGeneration += 1
-  })
+  if (getCurrentInstance()) {
+    onActivated(() => {
+      active.value = true
+      scope.currentGeneration += 1
+    })
 
-  onDeactivated(() => {
-    active.value = false
-    activeTarget.value = null
-    scope.currentGeneration += 1
-  })
+    onDeactivated(() => {
+      active.value = false
+      activeTarget.value = null
+      scope.currentGeneration += 1
+    })
 
-  onBeforeUnmount(() => {
-    active.value = false
-    activeTarget.value = null
-    unregister()
-  })
+    onBeforeUnmount(() => {
+      active.value = false
+      activeTarget.value = null
+      unregister()
+    })
+  }
 
   return scope
 }

@@ -36,6 +36,28 @@ export const DATA_LEVEL_OPTIONS = [
   { value: 'L4', label: 'L4 · 核心金融/隐私数据' }
 ]
 
+export const ENCRYPTION_MODE_OPTIONS = [
+  { value: 'platform-kms', label: '平台托管 KMS' },
+  { value: 'dedicated-kms', label: '专属 KMS 实例' },
+  { value: 'byok-hsm', label: '自带密钥（BYOK / HSM）' }
+]
+
+export const ACCESS_MODE_OPTIONS = [
+  { value: 'eip', label: '弹性公网 IP 直连' },
+  { value: 'alb-waf', label: '应用负载均衡 + WAF' }
+]
+
+export const WAF_POLICY_OPTIONS = [
+  { value: 'standard', label: '标准防护策略' },
+  { value: 'strict', label: '金融级严格防护' }
+]
+
+export const NOTIFY_CHANNEL_OPTIONS = [
+  { value: 'wecom', label: '企业微信群通知' },
+  { value: 'email', label: '邮件抄送干系人' },
+  { value: 'webhook', label: '自定义 Webhook 回调' }
+]
+
 export const ROLE_OPTIONS = [
   { value: 'web', label: 'Web 接入层' },
   { value: 'api', label: '核心计算服务' },
@@ -73,7 +95,7 @@ export const ALL_DEPARTMENTS = REGION_OPTIONS.flatMap((region, rIdx) =>
   )
 )
 
-// 24 owners for paginated modal table picker
+// 16 owners for paginated modal table picker
 export const ALL_OWNERS = [
   { id: 'u_101', name: '张明远', role: '架构师', dept: '金融风控', email: 'zhangmy@example.com' },
   { id: 'u_102', name: '李思琪', role: '安全专家', dept: '企业安全', email: 'lisq@example.com' },
@@ -93,15 +115,25 @@ export const ALL_OWNERS = [
   { id: 'u_116', name: '郭诗涵', role: '运维专家', dept: '支付清算', email: 'guosh@example.com' }
 ]
 
-export function calculateMonthlyCost(resources = [], bandwidthMbps = 0, publicAccess = false) {
+export function calculateMonthlyCost(
+  resources = [],
+  bandwidthMbps = 0,
+  publicAccess = false,
+  { drLevel = '', accessMode = '', wafPolicy = '', encryptionMode = '' } = {}
+) {
   const computeCost = resources.reduce((sum, row) => {
     const cpu = Number(row.cpu) || 0
     const mem = Number(row.memory) || 0
     const count = Number(row.count) || 0
     return sum + (cpu * 45 + mem * 18) * count
   }, 0)
+  const drMultiplier = drLevel === 'geo-active' ? 1.8 : drLevel === 'multi-az' ? 1.25 : 1
   const netCost = publicAccess ? (Number(bandwidthMbps) || 0) * 28 : 0
-  return Math.round(computeCost + netCost)
+  const wafCost =
+    publicAccess && accessMode === 'alb-waf' ? (wafPolicy === 'strict' ? 1200 : 600) : 0
+  const kmsCost =
+    encryptionMode === 'byok-hsm' ? 900 : encryptionMode === 'dedicated-kms' ? 450 : 0
+  return Math.round(computeCost * drMultiplier + netCost + wafCost + kmsCost)
 }
 
 export function createInitialOrder() {
@@ -120,16 +152,25 @@ export function createInitialOrder() {
     owners: [],
     compliance: {
       drLevel: '',
+      backupRegion: '',
       sla: '',
       approver: '',
       publicAccess: false,
+      accessMode: '',
+      wafPolicy: '',
       bandwidthMbps: 50,
       cidrWhitelist: '',
-      dataLevel: 'L2'
+      dataLevel: 'L2',
+      encryptionMode: '',
+      kmsKeyArn: '',
+      securityReviewTicket: '',
+      crossBorderFiling: ''
     },
     delivery: {
       notes: '',
-      notifyStakeholders: true
+      notifyStakeholders: true,
+      notifyChannel: 'wecom',
+      webhookUrl: ''
     }
   }
 }

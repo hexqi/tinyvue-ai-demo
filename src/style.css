@@ -416,6 +416,36 @@ body:has(.app-layout.is-chat-open) {
   line-height: 1.4;
 }
 
+.ai-field-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ai-field-note.is-disabled-note {
+  color: #b45309;
+}
+
+.cascade-banner {
+  margin: 14px 0 2px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cascade-banner-content {
+  min-width: 0;
+}
+
 .picker-bar {
   margin-top: 10px;
   padding: 10px 12px;

@@ -102,7 +102,7 @@ async function onUserChange(val) {
   emit('update:modelValue', val)
   if (scopeCtx?.scope && fieldMeta?.prop) {
     scopeCtx.scope.bumpDataRevision({ source: 'user' })
-    scopeCtx.scope.clearFieldTouched(fieldMeta.prop)
+    scopeCtx.scope.clearFieldTouched(fieldMeta.prop, { source: 'user' })
     fieldMeta.setError('')
   }
 }
@@ -113,6 +113,10 @@ if (scopeCtx?.scope && fieldMeta?.prop) {
     label: fieldMeta.label,
     type: 'select',
     aiHint: fieldMeta.aiHint,
+    getHint: fieldMeta.getHint,
+    getDisabledReason: fieldMeta.getDisabledReason,
+    getDependsOn: fieldMeta.getDependsOn,
+    getAffects: fieldMeta.getAffects,
     hasOpaqueValidator: fieldMeta.hasOpaqueValidator,
     choiceSource: props.optionsSource || null,
     getOptions: props.optionsSource ? null : () => props.options || [],
@@ -149,6 +153,7 @@ if (scopeCtx?.scope && fieldMeta?.prop) {
       :label="item.label"
       :value="item.value"
       :disabled="Boolean(item.disabled)"
+      :title="item.disabled && item.disabledReason ? item.disabledReason : undefined"
     />
   </TinySelect>
 </template>

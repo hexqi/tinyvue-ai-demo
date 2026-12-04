@@ -8,7 +8,8 @@ const props = defineProps({
   model: { type: Object, required: true },
   rules: { type: Object, default: () => ({}) },
   labelPosition: { type: String, default: 'top' },
-  labelWidth: { type: String, default: '110px' }
+  labelWidth: { type: String, default: '110px' },
+  validateOnRuleChange: { type: Boolean, default: false }
 })
 
 const formRef = ref(null)
@@ -112,6 +113,7 @@ defineExpose({
     :rules="rules"
     :label-position="labelPosition"
     :label-width="labelWidth"
+    :validate-on-rule-change="validateOnRuleChange"
     validate-type="text"
     @validate="onFormValidate"
   >

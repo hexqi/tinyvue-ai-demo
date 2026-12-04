@@ -19,7 +19,7 @@ function onUserChange(val) {
   emit('update:modelValue', val)
   if (scopeCtx?.scope && fieldMeta?.prop) {
     scopeCtx.scope.bumpDataRevision({ source: 'user' })
-    scopeCtx.scope.clearFieldTouched(fieldMeta.prop)
+    scopeCtx.scope.clearFieldTouched(fieldMeta.prop, { source: 'user' })
     fieldMeta.setError('')
   }
 }
@@ -30,6 +30,10 @@ if (scopeCtx?.scope && fieldMeta?.prop) {
     label: fieldMeta.label,
     type: 'radio-group',
     aiHint: fieldMeta.aiHint,
+    getHint: fieldMeta.getHint,
+    getDisabledReason: fieldMeta.getDisabledReason,
+    getDependsOn: fieldMeta.getDependsOn,
+    getAffects: fieldMeta.getAffects,
     hasOpaqueValidator: fieldMeta.hasOpaqueValidator,
     getOptions: () => props.options || [],
     getValue: () => props.modelValue,
@@ -49,7 +53,13 @@ if (scopeCtx?.scope && fieldMeta?.prop) {
 
 <template>
   <TinyRadioGroup :model-value="modelValue" :disabled="disabled" @update:model-value="onUserChange">
-    <TinyRadio v-for="item in options" :key="item.value" :label="item.value" :disabled="Boolean(item.disabled)">
+    <TinyRadio
+      v-for="item in options"
+      :key="item.value"
+      :label="item.value"
+      :disabled="Boolean(item.disabled)"
+      :title="item.disabled && item.disabledReason ? item.disabledReason : undefined"
+    >
       {{ item.label }}
     </TinyRadio>
   </TinyRadioGroup>

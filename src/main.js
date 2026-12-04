@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
 import { registerMcpConfig } from '@opentiny/vue-common'
 import { createMcpTools, getTinyVueMcpConfig } from '@opentiny/tiny-vue-mcp'
+import '@opentiny/tiny-robot/dist/style.css'
+import '@opentiny/tiny-robot-chat/dist/style.css'
 import App from './App.vue'
 import './style.css'
 

@@ -14,12 +14,12 @@
   1. **TinyForm 复杂表单填充（默认场景，页面/区域级 UI Agent Bridge）**：将 18+ 表单控件、120+ 远程/级联部门选项、可编辑资源明细（稳定 `rowId`）与分页弹窗选人聚合为文档级固定 3 个原语工具（`ui_snapshot` / `ui_act` / `ui_query`），含 Layer 1 纯前端确定性受控对照。
   2. **TinyGrid 表格控制**：WebMCP 单组件聚合工具调用（发现工具、读取列与数据、选择、插入、修改、删除）。
 - 仅展示已真实实现的场景入口，不展示规划中的占位项。
-- 当前场景直接操作浏览器中的真实组件，无需大模型、API Key 或后端；不要将工具调用展示描述为已完成的大模型集成。
+- 左侧业务画布与右侧手动 WebMCP 面板可直接离线操作页面真实组件，无需大模型、API Key 或后端；同时页面右下角提供基于 **TinyRobot 1.0**（`@opentiny/tiny-robot-chat`）的 **右侧边 AI 对话助手**，直连标准 OpenAI 兼容网关（无需 API Key，支持 `/models` 动态模型发现与 `/chat/completions` 流式 `tool_calls`），可通过自然语言真实操作当前活跃场景。不要将右侧手动 WebMCP 演示混淆为远程大模型调用，测试需区分确定性离线模拟协议测试与真实网关冒烟。
 
 ## 技术与依赖边界
 
 - Vue 3 + Vite，Node.js 22，pnpm 10；精确包管理器版本见 `packageManager`。
-- 当前 TinyVue 为 `3.32.0`，`@opentiny/tiny-vue-mcp` 为 `0.0.6-alpha.2`；更新版本时同步核对运行行为和相关说明。
+- 当前核心发布包版本：TinyVue `3.32.0`、`@opentiny/tiny-vue-mcp` `0.0.6-alpha.2`、TinyRobot 套件（`@opentiny/tiny-robot` / `@opentiny/tiny-robot-chat` / `@opentiny/tiny-robot-kit` / `@opentiny/tiny-robot-svgs`）`1.0.1`、`markdown-it@14.1.0`、`dompurify@3.3.1`；更新版本时同步核对 `@opentiny/vue-common` 仅解析单一版本（避免双实例破坏 `registerMcpConfig`）及运行行为说明。
 - **全部使用 npm 发布包**。禁止重新引入同级 `tiny-vue`、`tiny-vue-mcp` 源码的相对路径、`link:`/`file:` 依赖、源码别名或源码编译插件。
 - 保留并更新 `pnpm-lock.yaml`，确保 CI 能执行 `pnpm install --frozen-lockfile`。
 
@@ -27,16 +27,19 @@
 
 | 文件                              | 职责                                      |
 | --------------------------------- | ----------------------------------------- |
-| `src/main.js`                     | 统一注册 TinyVue MCP 配置并挂载应用       |
-| `src/App.vue`                     | 页面壳层、顶栏场景切换与 `KeepAlive` 缓存 |
+| `src/main.js`                     | 统一注册 TinyVue MCP 配置、引入 TinyRobot 样式并挂载应用 |
+| `src/App.vue`                     | 页面壳层、顶栏场景切换、`KeepAlive` 缓存与全局 AI 对话抽屉挂载 |
 | `src/components/AppHeader.vue`    | 极简顶栏（品牌、场景切换分段器与外链）    |
+| `src/components/AiChatDrawer.vue` | 右下角 AI 入口 Icon、右侧边 `TrChat` 对话抽屉、分层 Escape/焦点管理与人工确认卡片 |
+| `src/ai-chat/llmClient.js`        | OpenAI 兼容模型发现、流式 SSE 尾块归一化与项目专属会话存储 |
+| `src/ai-chat/webMcpBridge.js`     | 场景工具白名单、跨会话串行队列、代次隔离与代码级人工确认门禁 |
 | `src/scenes/sceneConfig.js`       | `SCENES` 与默认场景配置（默认表单场景）   |
 | `src/scenes/GridWebMcpScene.vue`  | 表格场景及真实 WebMCP 调用                |
 | `src/scenes/FormAiScene.vue`      | 复杂表单场景（页面级 Bridge + 弹窗选人）  |
 | `src/scenes/formAiData.js`        | 表单场景选项、120 部门与 16 负责人模拟数据 |
-| `src/ai-bridge/`                  | 页面级 `UiAgentBridge`、组合式 API 与薄适配组件 |
-| `src/style.css`                   | 工作台样式与响应式布局                    |
-| `tests/`                          | 真实工具操作、表单对抗用例、布局与键盘交互回归 |
+| `src/ai-bridge/`                  | 页面级 `UiAgentBridge`（含按 `opId` 排队/运行中取消）、组合式 API 与薄适配组件 |
+| `src/style.css`                   | 工作台样式、右侧 AI 对话抽屉样式与响应式布局 |
+| `tests/`                          | 真实工具操作、表单对抗、AI 对话与确认门禁、布局与键盘交互回归 |
 
 - 新场景使用独立组件，在 `SCENES` 注册；保持公共壳层可复用，避免将所有场景逻辑堆入 `App.vue`。
 - 界面采用极简中性浅色工作台：无侧边栏，场景切换位于顶部导航栏；桌面端页面内容区采用左右分栏卡片布局（`.scene-split`，左侧卡片为页面/组件区域 `.canvas-panel`，右侧卡片为统一的 WebMCP 工具操作与调用结果展示区域 `.mcp-panel` 且支持吸顶随动），`<= 1040px` 自动切换为上下堆叠。保持低噪克制配色、桌面和手机可用。
@@ -49,7 +52,12 @@
 - 使用 `document.modelContext.getTools()` 返回的原始工具对象调用 `executeTool(tool, JSON.stringify(args))`；工具对象含上下文引用，使用 `shallowRef`，避免转为深层 Vue Proxy。
 - 更新/删除行使用读取结果中的实际 `_RID`，不能用业务 `id` 代替。
 - 当前 `vue-common@3.32.0` 尚未在卸载时调用工具注销回调。现有场景通过 `KeepAlive` 缓存；导航折叠和断点变化不能导致表格反复挂卸或重复注册。新增动态场景时必须考虑工具生命周期。
-- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离与版本绑定确认门禁；`ui_act` 支持可选 `stepDelayMs`（默认 `0`）配合红色虚线框（`[data-ai-active="true"]`）与顶部 `Send` 指令栏做对标 `ui-sdk.dev` 的逐项可视化演示。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
+- 表单场景采用应用内 `src/ai-bridge/`：通过薄适配组件（`AiForm / AiFormItem / AiInput / AiSelect` 等，基于 Vue 标准 `provide/inject`，不依赖 `$.subTree` 私有树）自动登记普通字段，复杂能力通过 `useChoiceSource`、`useAiCollection`、`defineEntityPicker / useAiPicker` 接入，对外仅在文档级注册固定 3 个工具（`ui_snapshot` / `ui_act` / `ui_query`），遵循 `stop_on_error`（无 `atomic` 事务）、严格 `value` 匹配、`KeepAlive` 活跃检查、超时代次隔离、按 `opId` 入队/运行中取消（`uiAgentBridge.abortAct(opId)`）与版本绑定确认门禁；`ui_act` 支持可选 `stepDelayMs`（默认 `0`）配合红色虚线框（`[data-ai-active="true"]`）与顶部 `Send` 指令栏做对标 `ui-sdk.dev` 的逐项可视化演示。旧 `TinyGrid` 工具保留原注册方式，不在一期统一治理保证内。
+- 右侧边 AI 对话助手采用 `TrChat` + `useChatRuntimeFromConversation` + `useConversation` + `toolPlugin`：
+  - 默认接口为 `https://chat.bytedev.site/api/v1/llm/models`（兼容 `{ models }` 与 `{ data }`）与 `https://chat.bytedev.site/api/v1/llm/chat/completions`（无需 API Key，支持 `VITE_AI_MODELS_URL` / `VITE_AI_COMPLETIONS_URL` 覆盖）；`requestMessageFields` 保留 `reasoning_content` 以满足 DeepSeek 等思考模型多轮工具调用回传要求；SSE 归一化保护有效 `finish_reason` 不被网关尾部 `object: "chat.completion"` 空汇总块覆盖。
+  - 工具执行严格限定于当前活跃场景白名单（不修改 `document.modelContext` 已注册工具表），通过跨会话共享 FIFO 串行队列执行，并在出队、异步 `getTools()` 后及返回后多层校验场景代次、会话归属与取消态；聊天调用 `ui_act` 默认在「逐步演示」开启且未传 `stepDelayMs` 时注入 `180ms`（不改变 Bridge/手动面板默认 `0`）。
+  - 高危确认门禁在代码层落实：拒绝模型自行传入顶层/步骤级 `confirmationToken`，剥离返回的 `confirmationToken` 仅存内存，由确认卡片按钮仅执行精确提取的单个待确认步骤（绝不重放前序 `appliedSteps`），支持执行中取消与归属复核；会话持久化使用项目专属键 `tinyvue-ai-demo:chat-conversations:v1`，历史恢复不重放工具或确认权限。
+  - 桌面端（`> 640px`）抽屉为非模态侧栏（`role="complementary"`，不阻挡左侧画布与顶栏），移动端（`<= 640px`）为模态对话框（`role="dialog"` + 焦点循环，高优先级 `TinyDialogBox` 可见时自动暂停）；`Escape` 按 `TinyDialogBox` → 内层模型下拉 → 历史抽屉 → AI 抽屉分层关闭。
 - 保留错误反馈与后续调用恢复能力。修改交互时同步维护 `role="status"`、`role="alert"`、`#arguments`、`data-testid="request"`/`result` 及相关测试。
 
 ## 运行与验证

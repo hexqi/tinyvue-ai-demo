@@ -4,11 +4,13 @@
 
 [在线体验](https://hexqi.github.io/tinyvue-ai-demo/) · [TinyVue](https://github.com/opentiny/tiny-vue) · [TinyVue MCP](https://github.com/opentiny/tiny-vue-mcp)
 
-## 当前场景
+## 当前场景与能力
 
-**表格工具调用**：通过 WebMCP 发现并操作 TinyGrid，支持读取列与数据、选中、插入、修改和删除行。可编辑 JSON 参数，查看实际调用请求与结果。
+- **TinyForm 复杂表单填充（默认场景）**：页面级 `UiAgentBridge` 聚合 18+ 表单控件、远程/级联部门检索、可编辑资源明细与分页弹窗选人，对外提供 `ui_snapshot` / `ui_act` / `ui_query` 原语工具与版本绑定确认门禁。
+- **TinyGrid 表格控制**：通过 WebMCP 发现并操作 TinyGrid，支持读取列与数据、选中、插入、修改和删除行。可编辑 JSON 参数，查看实际调用请求与结果。
+- **右侧边 AI 对话助手**：基于 [TinyRobot 1.0](https://github.com/opentiny/tiny-robot/tree/demo/v1.0-showcase)（`@opentiny/tiny-robot-chat`），点击页面右下角 AI 图标即可在右侧展开对话框，直连 OpenAI 兼容接口（无需 API Key），通过自然语言实时操控当前页面的表单或表格，并支持模型切换、流式思考展示、会话历史与高危提交人工确认门禁。
 
-当前场景无需大模型、API Key 或后端；工具调用直接作用于页面中的真实组件。数据仅保存在内存中，刷新后恢复。
+左侧画布与手动 WebMCP 面板可完全离线运行；AI 对话助手调用远程 OpenAI 兼容接口（数据仅保存在浏览器本地，刷新表单/表格即恢复初始数据）。
 
 ## 本地运行
 

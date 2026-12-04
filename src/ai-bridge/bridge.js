@@ -99,6 +99,38 @@ class UiAgentBridge {
     this.queueTail = Promise.resolve()
     this.nextInstanceSeq = 1
     this.nextOpSeq = 1
+    this.queuedActs = new Map()
+    this.activeActs = new Map()
+    this.abortedOpIds = new Set()
+  }
+
+  recordAbortedOpId(opId) {
+    if (!opId) return
+    this.abortedOpIds.add(opId)
+    if (this.abortedOpIds.size > 200) {
+      const oldest = this.abortedOpIds.values().next().value
+      if (oldest) this.abortedOpIds.delete(oldest)
+    }
+  }
+
+  abortAct(opId) {
+    if (!opId) return false
+    this.recordAbortedOpId(opId)
+    let hit = false
+    const queued = this.queuedActs.get(opId)
+    if (queued) {
+      queued.aborted = true
+      hit = true
+    }
+    const active = this.activeActs.get(opId)
+    if (active) {
+      active.controller.abort()
+      if (active.scope.currentGeneration === active.gen) {
+        active.scope.currentGeneration += 1
+      }
+      hit = true
+    }
+    return hit
   }
 
   allocateInstanceId(scopeId) {
@@ -294,7 +326,40 @@ class UiAgentBridge {
   }
 
   enqueueAct(args) {
-    const run = () => this.handleAct(args)
+    const safeArgs = args && typeof args === 'object' ? args : {}
+    const opId = safeArgs.opId || `op_${this.nextOpSeq++}`
+    const normalizedArgs = { ...safeArgs, opId }
+    const preAborted = this.abortedOpIds.has(opId)
+    const queueEntry = { aborted: preAborted }
+    this.queuedActs.set(opId, queueEntry)
+
+    const makeAbortedBeforeStart = () => {
+      this.abortedOpIds.delete(opId)
+      const steps = Array.isArray(normalizedArgs.steps) ? normalizedArgs.steps : []
+      return makeTextResponse(
+        {
+          status: 'aborted',
+          abortedReason: 'aborted_before_start',
+          scope: normalizedArgs.scope || null,
+          opId,
+          appliedSteps: [],
+          skippedSteps: steps.map((step, idx) => ({
+            stepIndex: idx,
+            op: step?.op || 'unknown',
+            reason: 'aborted_before_start'
+          }))
+        },
+        true
+      )
+    }
+
+    const run = () => {
+      this.queuedActs.delete(opId)
+      if (queueEntry.aborted || this.abortedOpIds.has(opId)) {
+        return makeAbortedBeforeStart()
+      }
+      return this.handleAct(normalizedArgs)
+    }
     const resultPromise = this.queueTail.then(run, run)
     this.queueTail = resultPromise.catch(() => {})
     return resultPromise
@@ -740,6 +805,28 @@ class UiAgentBridge {
     const instanceId = scope.instanceId
     const gen = ++scope.currentGeneration
     const controller = new AbortController()
+    this.activeActs.set(opId, { scope, gen, controller })
+    if (this.abortedOpIds.has(opId)) {
+      this.abortedOpIds.delete(opId)
+      controller.abort()
+      if (scope.currentGeneration === gen) scope.currentGeneration += 1
+      this.activeActs.delete(opId)
+      return makeTextResponse(
+        {
+          status: 'aborted',
+          abortedReason: 'aborted_before_start',
+          scope: scope.id,
+          opId,
+          appliedSteps: [],
+          skippedSteps: args.steps.map((step, idx) => ({
+            stepIndex: idx,
+            op: step?.op || 'unknown',
+            reason: 'aborted_before_start'
+          }))
+        },
+        true
+      )
+    }
     const initialVisibleRefs = new Set(scope.fields.keys())
     const userSeqAtStart = scope.userMutationSeq.value
     const appliedSteps = []
@@ -1776,6 +1863,7 @@ class UiAgentBridge {
       scope.onActCompleted?.(finalPayload)
       return makeTextResponse(finalPayload)
     } finally {
+      this.activeActs.delete(opId)
       scope.clearActiveTarget?.()
       flushUndoBatch()
     }

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import AppHeader from './components/AppHeader.vue'
+import AiChatDrawer from './components/AiChatDrawer.vue'
 import { SCENES, DEFAULT_SCENE_ID } from './scenes/sceneConfig'
 
 const activeSceneId = ref(DEFAULT_SCENE_ID)
@@ -26,5 +27,9 @@ function selectScene(id) {
     <main id="main-content" class="main-content" tabindex="-1">
       <KeepAlive><component :is="activeScene.component" :key="activeScene.id" /></KeepAlive>
     </main>
+    <AiChatDrawer
+      :active-scene-id="activeScene.id"
+      :active-scene-title="activeScene.shortTitle"
+    />
   </div>
 </template>
